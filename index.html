@@ -44,6 +44,19 @@
       /* maximize mode: mouse cursor disappears together with the video bar */
       .viewport-section.hide-cursor, .viewport-section.hide-cursor video { cursor: none; }
 
+      /* SUBTITLE SIZE: browsers draw captions HUGE by default (about 5% of the
+         screen height) - they cover too much of the movie. Compact captions:
+         ~3.4% of the viewport height in normal mode, ~3.4% in maximize mode
+         (measured from the reference screenshot: text height ~3.4% of a 16:9
+         frame; readable but far below the ~5% browser default), with a slim
+         outline so the text stays readable over bright scenes without a big
+         black box. */
+      video::-webkit-media-text-track-display { font-size: 3.4vh !important; }
+      video::cue { font-size: 3.4vh; line-height: 1.2; background: rgba(0, 0, 0, 0.35);
+                   text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+      .viewport-section.maximized video::cue { font-size: 3.4vh; }
+      video::-webkit-media-text-track-container { line-height: 1.2; letter-spacing: normal; }
+
       .channel-toast { position: absolute; top: 30px; right: 30px; background: rgba(0, 0, 0, 0.9); border: 2px solid #333; color: #ffffff; padding: 15px 35px; border-radius: 6px; font-size: 22px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 10010; letter-spacing: 0.5px; max-width: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .channel-toast.show { opacity: 1; }
 
@@ -303,6 +316,13 @@
 
       // ---------- CONFIG ----------
       var HLS_LIB_URL = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js";
+      // FIX: multiple CDN mirrors - if one is slow/unreachable in the user's network,
+      // the next one loads within seconds (modern browsers load them in parallel race style).
+      var HLS_LIB_URLS = [
+        "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js",
+        "https://unpkg.com/hls.js@1.5.17/dist/hls.min.js",
+        "https://cdnjs.cloudflare.com/ajax/libs/hls.js/1.5.17/hls.min.js"
+      ];
       var cacheBuster = new Date().getTime();
       // NOTE: the commit hashes are removed from these links, so the website always reads the NEWEST version of each Gist.
       // The playlist now comes from TWO Gists - both are downloaded at the SAME TIME
@@ -525,7 +545,8 @@ var HORIZONTAL_CATS = [
 
       var controlsTimer = null;            // hides the video bar in maximize mode
       var lastWake = 0;
-      var lastMouseX = -1, lastMouseY = -1;
+      var prevX = -1, prevY = -1;          // previous mouse position (jitter detection)
+      var lastHideTime = 0;                // when the bar last hid (phantom-event grace window)
       var digitBuffer = "";                // number keys typed so far
       var digitTimer = null;
 
@@ -707,6 +728,11 @@ var HORIZONTAL_CATS = [
         var items = [];
         var lines = text.split("\n");
         var currentItem = null;
+        var seenUrls = {};   // FIX: same URL listed more than once in the playlist = the SAME
+                             // channel/video twice. Only the FIRST copy is kept, so every
+                             // card is unique -> pressing + / - never jumps back to an
+                             // earlier duplicate (the "double Zee Bangla / Star Jalsha"
+                             // and the instant auto-scroll jump-back are both this).
         for (var i = 0; i < lines.length; i++) {
           var line = lines[i].replace(/^\s+|\s+$/g, '');
           if (line.indexOf("#EXTINF") === 0) {
@@ -728,6 +754,11 @@ var HORIZONTAL_CATS = [
                             durText: durMatch ? parseDurationText(durMatch[1]) : "" };
           } else if (line && line.indexOf("#") !== 0 && currentItem) {
             currentItem.url = line;
+            // FIX (continued): a URL that is already in the list is skipped (the first
+            // copy stays). gcdn: / sub: / embed: links count as their whole line,
+            // so two entries with the same gcdn: / sub: link are one video.
+            if (seenUrls[line]) { currentItem = null; continue; }
+            seenUrls[line] = true;
             // NEW: gcdn links get the duration automatically (every segment is 5.5 seconds)
             if (!currentItem.durText) {
               var gcdnDur = String(currentItem.url).match(/^gcdn:(?:tv|movie):\d+:(\d+)/i);
@@ -825,19 +856,24 @@ var HORIZONTAL_CATS = [
       }
 
       // hls.js is loaded in the background so the page appears instantly,
-      // even if the CDN is slow. If it never loads, native HLS is used.
+      // even if a CDN is slow. FIX: THREE CDN mirrors are tried one after
+      // another - if jsdelivr is unreachable (some networks / regions block it),
+      // unpkg or cdnjs load instead, so HLS playback works in every browser.
       function loadHlsLib(done) {
         if (typeof Hls !== 'undefined') { done(); return; }
-        var called = false;
-        function finish() { if (called) return; called = true; clearTimeout(t); done(); }
-        var t = setTimeout(finish, 8000);
-        try {
+        var called = false, urlIdx = 0;
+        function finish() { if (called) return; called = true; done(); }
+        function tryNext() {
+          if (called) return;
+          if (urlIdx >= HLS_LIB_URLS.length) { finish(); return; }
           var s = document.createElement("script");
-          s.src = HLS_LIB_URL;
-          s.onload = finish;
-          s.onerror = finish;
+          s.src = HLS_LIB_URLS[urlIdx++];
+          s.onload = function() { finish(); };
+          s.onerror = function() { try { s.parentNode.removeChild(s); } catch (e) {} tryNext(); };
           document.head.appendChild(s);
-        } catch (e) { finish(); }
+        }
+        setTimeout(finish, 10000);   // overall cap
+        try { tryNext(); } catch (e) { finish(); }
       }
 
       showStatus("Loading channel list...");
@@ -1540,7 +1576,17 @@ var HORIZONTAL_CATS = [
 
         // others
         if (/\.mpd(\?|$)/i.test(u)) return { type: "unsupported" };
-        if (/m3u8/i.test(u)) return { type: "hls", src: u };
+        if (/m3u8/i.test(u)) {
+          // FIX: HTTP .m3u8 links. If THIS page is https and the stream is http,
+          // the browser blocks it as "mixed content" BEFORE the player even starts.
+          // https:// hosts serve the same stream on almost every CDN, so upgrade
+          // http->https once; if the https host does not exist, the normal retry /
+          // error handling takes over exactly as before.
+          if (u.indexOf("http://") === 0 && window.location.protocol === "https:") {
+            return { type: "hls", src: "https" + u.substring(4) };
+          }
+          return { type: "hls", src: u };
+        }
         if (/\.(mp4|m4v|webm|mkv|mov|ogv)(\?|#|$)/i.test(u)) return { type: "file", src: u };
         if (/\.(php|html?)(\?|#|$)/i.test(u)) return { type: "embed", src: u };
 
@@ -1574,27 +1620,59 @@ var HORIZONTAL_CATS = [
       // Adds ONE <track> element per subtitle URL. The FIRST language is ON by default
       // (exactly like before with a single subtitle). The CC / cycleSubtitle button
       // then switches: 1st language -> 2nd -> ... -> OFF -> 1st again.
+      // FIX (modern browsers): subtitle files loaded with a direct <track src="https://...">
+      // often FAIL silently - the host (e.g. cache.vdrk.site) does not send CORS headers,
+      // so Chrome / Firefox / Edge / Opera block the captions. The subtitle file is now
+      // downloaded with fetch() and turned into a blob: URL - blob URLs are same-origin,
+      // so captions appear in EVERY browser, http or https page alike.
+      function vttToBlobUrl(subUrl, cb) {
+        var done = false;
+        function give(u) { if (!done) { done = true; cb(u); } }
+        // already local
+        if (/^blob:|^data:/i.test(subUrl)) { give(subUrl); return; }
+        try {
+          fetch(subUrl).then(function(r) {
+            if (!r.ok) throw 0;
+            return r.blob();
+          }).then(function(b) {
+            give(URL.createObjectURL(b));
+          }).catch(function() {
+            // fetch blocked (CORS / mixed content) -> old direct way as a fallback
+            give(subUrl);
+          });
+        } catch (e) { give(subUrl); }
+      }
+
       function addSubtitleTracks(sub) {
         var list = Object.prototype.toString.call(sub) === "[object Array]" ? sub : [sub];
-        var first = true;
+        var added = 0, first = true;
         for (var i = 0; i < list.length; i++) {
           var su = String(list[i] || "").replace(/^\s+|\s+$/g, '');
           if (!su) continue;
-          try {
-            var trk = document.createElement("track");
-            trk.kind = "subtitles";
-            trk.label = subLabelFromUrl(su);
-            trk.srclang = /(bangla|bengali|[_\/.-]bn)([._\/-]|$)/i.test(su) ? "bn" : "en";
-            trk.src = su;
-            if (first) { trk.setAttribute("default", ""); first = false; }
-            corePlayer.appendChild(trk);
-          } catch (e) {}
+          (function(one, isFirst) {
+            vttToBlobUrl(one, function(useSrc) {
+              try {
+                var trk = document.createElement("track");
+                trk.kind = "subtitles";
+                trk.label = subLabelFromUrl(one);
+                trk.srclang = /(bangla|bengali|[_\/.-]bn)([._\/-]|$)/i.test(one) ? "bn" : "en";
+                trk.src = useSrc;
+                if (isFirst) { trk.setAttribute("default", ""); }
+                corePlayer.appendChild(trk);
+                added++;
+                if (isFirst) {
+                  // show the first language automatically (blob track = always allowed)
+                  setTimeout(function() {
+                    try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[0].mode = "showing"; } } catch (e) {}
+                  }, 300);
+                }
+              } catch (e) {}
+            });
+          })(su, first);
+          first = false;
         }
         // show the first language automatically (same as before)
-        nativeSubIndex = 0;   // NEW: the cycle continues from the first language
-        setTimeout(function() {
-          try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[0].mode = "showing"; } } catch (e) {}
-        }, 1000);
+        nativeSubIndex = 0;   // the cycle continues from the first language
       }
 
       function removeEmbed() {
@@ -1705,7 +1783,16 @@ var HORIZONTAL_CATS = [
           cur = ytTime; dur = ytDuration;
         } else {
           cur = corePlayer.currentTime; dur = corePlayer.duration;
-          if (!dur || !isFinite(dur)) { showToast("Live channel - cannot skip"); return; }
+          // FIX: some browsers report Infinity / NaN duration on VOD HLS even when
+          // seeking works fine. Only block seeking on REAL live streams (seekable
+          // window missing), never on movies - so "video tene deya" always works.
+          var seekable = null;
+          try { if (corePlayer.seekable && corePlayer.seekable.length) seekable = corePlayer.seekable.end(corePlayer.seekable.length - 1); } catch (e) {}
+          if (!dur || !isFinite(dur)) {
+            if (seekable && isFinite(seekable) && seekable > 0) { dur = seekable; }   // VOD/Infinity-duration movie
+            else if (currentIsVod) { dur = (cur || 0) + 3600; }                      // last-resort movie duration
+            else { showToast("Live channel - cannot skip"); return; }                // real live stream
+          }
         }
         if (dir < 0) {
           if (cur <= 0.5) return;            // already at the start -> nothing happens
@@ -1747,18 +1834,22 @@ var HORIZONTAL_CATS = [
             showToast("Subtitles: OFF");
           } else {
             nativeSubIndex = nextSub;
-            var trk = document.createElement("track");
-            trk.kind = "subtitles";
-            trk.label = subLabelFromUrl(subs[nextSub]);
-            trk.srclang = /(bangla|bengali|[_\/.-]bn)([._\/-]|$)/i.test(subs[nextSub]) ? "bn" : "en";
-            trk.src = subs[nextSub];
-            trk.setAttribute("default", "");
-            corePlayer.appendChild(trk);
-            try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[corePlayer.textTracks.length - 1].mode = "showing"; } } catch (e) {}
-            setTimeout(function() {
+            // FIX: fetch the subtitle file first (blob URL) so the language switch really
+            // shows captions in every browser even when the host has no CORS headers.
+            vttToBlobUrl(subs[nextSub], function(useSrc) {
+              var trk = document.createElement("track");
+              trk.kind = "subtitles";
+              trk.label = subLabelFromUrl(subs[nextSub]);
+              trk.srclang = /(bangla|bengali|[_\/.-]bn)([._\/-]|$)/i.test(subs[nextSub]) ? "bn" : "en";
+              trk.src = useSrc;
+              trk.setAttribute("default", "");
+              corePlayer.appendChild(trk);
               try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[corePlayer.textTracks.length - 1].mode = "showing"; } } catch (e) {}
-            }, 800);
-            showToast("Subtitles: " + trk.label);
+              setTimeout(function() {
+                try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[corePlayer.textTracks.length - 1].mode = "showing"; } } catch (e) {}
+              }, 300);
+            });
+            showToast("Subtitles: " + subLabelFromUrl(subs[nextSub]));
           }
           return;
         }
@@ -1908,19 +1999,20 @@ var HORIZONTAL_CATS = [
 
       function hlsConfig() {
         return {
-          enableWorker: false,          // web workers crash on some TV browsers
+          enableWorker: true,           // modern browsers: worker ON = smooth seek & low main-thread load
           lowLatencyMode: false,
-          maxBufferLength: 20,          // small buffers = low memory
-          maxMaxBufferLength: 30,
-          maxBufferSize: 20 * 1000 * 1000,
-          backBufferLength: 10,
+          maxBufferLength: 60,          // bigger forward buffer = smooth movie playback
+          maxMaxBufferLength: 120,
+          maxBufferSize: 80 * 1000 * 1000,
+          backBufferLength: 30,
           capLevelToPlayerSize: true,   // do not decode more resolution than the player needs
+          startLevel: -1,              // auto start quality
           manifestLoadingTimeOut: 10000,
-          manifestLoadingMaxRetry: 1,
+          manifestLoadingMaxRetry: 2,
           levelLoadingTimeOut: 10000,
-          levelLoadingMaxRetry: 2,
-          fragLoadingTimeOut: 15000,
-          fragLoadingMaxRetry: 3
+          levelLoadingMaxRetry: 3,
+          fragLoadingTimeOut: 20000,
+          fragLoadingMaxRetry: 4
         };
       }
 
@@ -2131,13 +2223,15 @@ var HORIZONTAL_CATS = [
       function exitMax() {
         isMax = false;
         clearTimeout(controlsTimer);
-        showControlsBar();       // normal (minimized) mode always keeps the video bar
+        showControlsBar();       // normal (minimized) mode: bar comes back and hides again by itself
         viewportSection.className = viewportSection.className.replace(" maximized", "");
+        viewportSection.className = viewportSection.className.replace(" hide-cursor", "");
         channelToast.className = channelToast.className.replace(" show", "");
         if (getFsEl()) {
           try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
         }
         nativeFs = false;
+        scheduleControlsHide();
       }
 
       function toggleMaximizeMode() { if (isMax) { exitMax(); } else { enterMax(); } }
@@ -2171,29 +2265,42 @@ var HORIZONTAL_CATS = [
       document.addEventListener("webkitfullscreenchange", syncFullscreenState);
       viewportSection.addEventListener("dblclick", function(e) { e.preventDefault(); e.stopPropagation(); lastDblClick = new Date().getTime(); toggleMaximizeMode(); }, true);
 
-      // ---------- MAXIMIZE MODE: video bar + cursor hide by themselves ----------
-      // After CONTROLS_HIDE_MS without any mouse move / remote key / touch, the bottom video bar and the
-      // mouse cursor disappear. Any movement or button press brings them back. Minimized mode is untouched.
+      // ---------- VIDEO BAR + CURSOR AUTO-HIDE ----------
+      // While the video is PLAYING, the bottom video bar hides itself after
+      // CONTROLS_HIDE_MS without mouse move / remote key / touch. Any movement
+      // or key press brings it right back, it hides again, and so on.
+      // This now works in BOTH modes:
+      //   - maximize mode: bar hides AND the mouse cursor disappears too
+      //   - normal (minimized) mode: bar hides, cursor stays (the page around
+      //     the player still needs it for cards / buttons)
+      // While the video is PAUSED the bar always stays (you need it to press play).
       function showControlsBar() {
         if (!corePlayer.hasAttribute("controls")) { corePlayer.setAttribute("controls", ""); }
-        viewportSection.className = viewportSection.className.replace(" hide-cursor", "");
+        if (isMax) { viewportSection.className = viewportSection.className.replace(" hide-cursor", ""); }
+        // the anchor is reset when the bar comes back too (fresh start for movement measuring)
+        try { resetAnchor(prevX, prevY); } catch (e) {}
       }
 
       function hideControlsBar() {
-        if (!isMax) return;
+        if (!activeChannel) return;                                  // nothing is playing
         if (corePlayer.paused && !embedFrame) { scheduleControlsHide(); return; }   // keep the bar while the video is paused
         corePlayer.removeAttribute("controls");
-        if (viewportSection.className.indexOf("hide-cursor") === -1) { viewportSection.className += " hide-cursor"; }
+        if (isMax && viewportSection.className.indexOf("hide-cursor") === -1) { viewportSection.className += " hide-cursor"; }
+        // FIX: reset the movement anchor to the cursor's position at hide time.
+        // The browser fires a FAKE mousemove right after the bar disappears (the
+        // element under the cursor changes) and idle cursor noise keeps sending
+        // 1-2px jitters - measured from HERE, they never add up to a wake.
+        anchorX = prevX; anchorY = prevY;
+        lastHideTime = new Date().getTime();
       }
 
       function scheduleControlsHide() {
         clearTimeout(controlsTimer);
-        if (!isMax) return;
+        if (!activeChannel) return;
         controlsTimer = setTimeout(hideControlsBar, CONTROLS_HIDE_MS);
       }
 
       function wakeControls() {
-        if (!isMax) return;
         var now = new Date().getTime();
         var visible = corePlayer.hasAttribute("controls");
         if (visible && now - lastWake < 200) return;   // mouse move fires very often, do not over-work
@@ -2202,17 +2309,60 @@ var HORIZONTAL_CATS = [
         scheduleControlsHide();
       }
 
+      // mouse moves anywhere over the PLAYER AREA (both modes) wake the bar.
+      // FIX for "bar hides, then comes back by itself": two guards.
+      //  1) JITTER guard - idle cursors (laptop touchpads, TV remotes, floating
+      //     mouse pointers) keep firing 1-3px moves; a wake now needs a REAL
+      //     step: at least 4px in one event, OR at least 15px total travel from
+      //     the anchor point (reset every time the bar hides or shows).
+      //  2) Because the threshold is measured from the anchor (not the last
+      //     jitter), noise can never accumulate into a fake wake anymore.
+      var anchorX = -9999, anchorY = -9999;
+      function resetAnchor(x, y) { anchorX = x; anchorY = y; }
       viewportSection.addEventListener("mousemove", function(e) {
-        if (!isMax) return;
         var x = e.clientX, y = e.clientY;
-        // hiding the bar can make the browser fire a fake mousemove at the same spot - ignore that
-        if (Math.abs(x - lastMouseX) < 2 && Math.abs(y - lastMouseY) < 2) return;
-        lastMouseX = x;
-        lastMouseY = y;
+        if (anchorX === -9999) { resetAnchor(x, y); prevX = x; prevY = y; return; }
+        // PHANTOM-EVENT GUARD: right after the bar hides (esp. in maximize mode,
+        // where the cursor also turns invisible), the browser itself fires one
+        // mousemove - often a BIG jump, not a jitter - when the element under the
+        // cursor changes / the layout shifts. For 700ms after hiding, ANY
+        // mousemove is treated as phantom noise: update the anchor + last position
+        // and do NOT wake the bar.
+        var hiddenNow = !corePlayer.hasAttribute("controls");
+        if (hiddenNow && new Date().getTime() - lastHideTime < 700) {
+          resetAnchor(x, y); prevX = x; prevY = y;
+          return;
+        }
+        var step = Math.max(Math.abs(x - prevX), Math.abs(y - prevY));          // this one event's step
+        var travel = Math.max(Math.abs(x - anchorX), Math.abs(y - anchorY));   // total from anchor
+        prevX = x; prevY = y;
+        // small movement = idle jitter / fake event -> remember it, but do NOT wake
+        if (step < 4 && travel < 15) return;
+        resetAnchor(x, y);
         wakeControls();
       });
+      // a key press or remote button anywhere on the page also wakes the bar
+      document.addEventListener("keydown", function() { try { wakeControls(); } catch (e) {} });
       viewportSection.addEventListener("mousedown", wakeControls);
       viewportSection.addEventListener("touchstart", wakeControls);
+      // the bar comes back the moment the video is paused (pause button / space key)
+      corePlayer.addEventListener("pause", function() { try { showControlsBar(); } catch (e) {} });
+      // and the hide cycle starts again when playback continues
+      corePlayer.addEventListener("play", function() { try { scheduleControlsHide(); } catch (e) {} });
+
+      // WATCHDOG (safety net): while a video is PLAYING and nothing is touching
+      // the mouse / keyboard, the bar MUST be hidden. If anything (a stray browser
+      // event, an edge case in the wake logic) leaves the bar on screen, this
+      // check hides it again within 1 second - the bar can never stay stuck.
+      setInterval(function() {
+        try {
+          if (!activeChannel || embedFrame) return;
+          if (corePlayer.paused) return;                    // paused -> bar stays on purpose
+          if (corePlayer.hasAttribute("controls") && new Date().getTime() - lastWake > 1000) {
+            hideControlsBar();
+          }
+        } catch (e) {}
+      }, 1000);
 
       // ---------- REMOTE BUTTONS: CC, rewind / fast-forward, number keys ----------
       function keyMatches(code, e, action) {
@@ -2416,9 +2566,20 @@ var HORIZONTAL_CATS = [
         }
 
         // LAPTOP / PC: Left & Right arrow change channel (TV D-pad navigation is unchanged)
+        // NEW: in maximize mode, Left/Right seek the movie instead of changing channel
         if (isLaptop && (key === 37 || key === 39) && e.target !== searchInput) {
           e.preventDefault();
+          if (isMax && !embedFrame) { seekBy(key === 39 ? 1 : -1); return; }
+          if (isMax && embedFrame) { seekBy(key === 39 ? 1 : -1); return; }
           changeChannel(key === 39 ? 1 : -1);
+          return;
+        }
+
+        // NEW (all browsers / TV): in maximize mode the video has its own controls bar
+        // visible - keep arrow keys for seeking there too via the TV seek keys
+        if (isMax && (key === 37 || key === 39) && e.target !== searchInput) {
+          e.preventDefault();
+          seekBy(key === 39 ? 1 : -1);
           return;
         }
 

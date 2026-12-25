@@ -1,0 +1,2500 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>AMSPRM</title>
+    <!-- warm up the connection to YouTube so its player starts a little faster -->
+    <link rel="preconnect" href="https://www.youtube.com" />
+    <link rel="dns-prefetch" href="https://i.ytimg.com" />
+    <link rel="dns-prefetch" href="https://www.google.com" />
+    <!-- PERF: open the connections to the playlist / player / video servers right away -->
+    <link rel="preconnect" href="https://gist.githubusercontent.com" />
+    <link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
+    <link rel="dns-prefetch" href="https://gcdn.jsdzf.ltd" />
+    <link rel="dns-prefetch" href="https://cache.vdrk.site" />
+    <!-- Font loads in the background (never blocks the page). Falls back to Arial if offline. -->
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+
+    <style>
+      /* NOTE: no flex "gap" anywhere (old Vewd / Chromium builds don't support it) - margins are used instead. */
+      * { margin: 0; padding: 0; box-sizing: border-box; font-family: "Poppins", Arial, Helvetica, sans-serif; }
+      body { background-color: #000000; color: #ffffff; height: 100vh; display: flex; flex-direction: column; overflow: hidden; -webkit-user-select: none; user-select: none; }
+
+      .ic { display: inline-block; line-height: 0; }
+      .ic svg { display: block; width: 1em; height: 1em; fill: currentColor; }
+
+      /* --- HEADER --- */
+      .header { background: #050505; padding: 5px 30px; display: flex; align-items: center; border-bottom: 1px solid #111; height: 135px; position: relative; flex-shrink: 0; }
+      .header h1 { font-size: 32px; font-weight: 600; letter-spacing: 2px; color: #ffffff; }
+      .header span { color: #666; font-weight: 300; }
+
+      .live-clock-container { margin-left: auto; display: flex; align-items: center; color: #ffffff; font-size: 34px; font-weight: 600; }
+      .live-clock-container .analog-clock-wrapper { margin-right: 30px; }
+      #liveClock { display: inline-block; min-width: 540px; white-space: nowrap; text-align: right; letter-spacing: 1px; }
+      .analog-clock-wrapper { width: 125px; height: 125px; position: relative; display: flex; justify-content: center; align-items: center; flex-shrink: 0; }
+      canvas#analogClockCanvas { width: 125px; height: 125px; display: block; }
+
+      /* --- MAIN LAYOUT (PC & TV) --- */
+      .main-container { display: flex; flex: 1; height: calc(100vh - 135px); width: 100%; overflow: hidden; }
+
+      .viewport-section { width: 60%; background: #000; display: flex; justify-content: center; align-items: center; position: relative; overflow: hidden; }
+      video { width: 100%; height: 100%; background: #000; object-fit: contain; cursor: pointer; }
+      .viewport-section.maximized { width: 100%; height: 100%; position: fixed; top: 0; left: 0; z-index: 99999; }
+      /* maximize mode: mouse cursor disappears together with the video bar */
+      .viewport-section.hide-cursor, .viewport-section.hide-cursor video { cursor: none; }
+
+      .channel-toast { position: absolute; top: 30px; right: 30px; background: rgba(0, 0, 0, 0.9); border: 2px solid #333; color: #ffffff; padding: 15px 35px; border-radius: 6px; font-size: 22px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 10010; letter-spacing: 0.5px; max-width: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .channel-toast.show { opacity: 1; }
+
+      .status-msg { position: absolute; top: 15px; left: 15px; background: rgba(0,0,0,0.85); border: 1px solid #333; color: #fff; padding: 8px 16px; border-radius: 6px; font-size: 14px; display: none; z-index: 10011; max-width: 60%; }
+
+      /* --- CONTROLS --- */
+
+
+
+
+      /* --- SIDEBAR --- */
+      .sidebar { width: 40%; background: #0a0a0a; display: flex; flex-direction: column; border-left: 1px solid #111; position: relative; height: 100%; overflow: hidden; }
+
+      .search-container { padding: 20px; background: #0a0a0a; display: flex; align-items: center; flex-shrink: 0; }
+      .search-container input { width: 100%; padding: 15px 25px; font-size: 18px; border: 1px solid #222; border-radius: 30px; background: #111; color: #fff; outline: none; -webkit-user-select: text; user-select: text; }
+      .search-container input:focus { border-color: #555; background: #141414; }
+
+      .scroll-controls-side { position: absolute; right: 15px; top: 50%; -webkit-transform: translateY(-50%); transform: translateY(-50%); display: flex; flex-direction: column; z-index: 50; }
+      .scroll-controls-side > * + * { margin-top: 20px; }
+      .scroll-btn { background: #141414; color: #aaa; border: 1px solid #252525; width: 48px; height: 48px; border-radius: 50%; cursor: pointer; font-size: 20px; display: flex; justify-content: center; align-items: center; transition: background-color 0.2s, color 0.2s, border-color 0.2s; outline: none; }
+      .scroll-btn:hover, .scroll-btn:focus { background: #252525; color: #fff; border-color: #555; }
+
+      .category-container { display: flex; flex-wrap: nowrap; overflow-x: auto; padding: 5px 20px 15px 20px; background: #0a0a0a; flex-shrink: 0; -webkit-overflow-scrolling: touch; position: relative; }
+      .category-container > * + * { margin-left: 12px; }
+      .category-container::-webkit-scrollbar { display: none; }
+      .cat-nav-row { display: flex; align-items: center; padding: 0 20px 14px 20px; background: #0a0a0a; flex-shrink: 0; }
+      .cat-nav-row > * + * { margin-left: 12px; }
+      .cat-arrow-btn { background: #141414; border: 1px solid #333; color: #aaa; width: 58px; height: 58px; border-radius: 50%; flex-shrink: 0; cursor: pointer; font-size: 24px; display: flex; justify-content: center; align-items: center; outline: none; transition: background-color 0.2s, color 0.2s, border-color 0.2s; }
+      .cat-arrow-btn:hover, .cat-arrow-btn:focus { background: #252525; color: #fff; border-color: #555; }
+      .cat-btn { background: #141414; border: 1px solid #222; color: #888; padding: 12px 22px; border-radius: 25px; font-size: 15px; cursor: pointer; white-space: nowrap; outline: none; flex-shrink: 0; transition: background-color 0.15s, color 0.15s, border-color 0.15s; }
+      .cat-btn:hover, .cat-btn:focus { background: #333; color: #fff; border-color: #555; }
+      .cat-btn.active { background: #ffffff; color: #000000; border-color: #ffffff; font-weight: 600; }
+
+      .asset-grid { flex: 1; overflow-y: auto; padding: 0 14px 20px 14px; display: flex; flex-wrap: wrap; align-content: flex-start; position: relative; }
+      .asset-grid::-webkit-scrollbar { width: 0px; display: none; }
+
+      .item-card { background: #111; border: 1px solid #1c1c1c; border-radius: 10px; height: 140px; width: calc(33.3% - 12px); margin: 0 6px 12px 6px; padding: 12px; display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; transition: background 0.2s ease, border-color 0.2s ease; outline: none; }
+      .item-card:hover, .item-card:focus { background: #1a1a1a; border-color: #666; }
+      .item-card img { max-width: 100%; max-height: 70px; object-fit: contain; margin-bottom: 10px; display: block; }
+      .item-card span { font-size: 16px; font-weight: 400; text-align: center; color: #999; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; display: block; }
+
+      .item-card.active-item { background: #ffffff !important; border-color: #ffffff !important; opacity: 1 !important; }
+      .item-card.active-item span { color: #000000 !important; font-weight: 600 !important; }
+      /* NEW: the logo keeps its REAL colors on the active (white) card - no black silhouette anymore */
+
+      /* --- HORIZONTAL MOVIE CARDS (poster left, name right, duration badge) ---
+         MOVIE_COLUMNS (code below) decides the cards per row: 1 = ONE long
+         full-width card per row (default now, sizes rebalanced below),
+         2 = two smaller cards per row. */
+      .item-card.h-card { flex-direction: row; align-items: stretch; justify-content: flex-start; height: 150px; padding: 8px; width: calc(50% - 12px); }
+      .asset-grid.hcols-1 .item-card.h-card { width: calc(100% - 12px); height: 170px; padding: 10px; }
+      /* NEW: MOVIE_COLUMNS = 1 - sizes rebalanced for the full-width card */
+      .asset-grid.hcols-1 .item-card.h-card .h-thumb { width: 26%; min-width: 26%; }
+      .asset-grid.hcols-1 .item-card.h-card .h-name { font-size: 22px; line-height: 1.3; max-height: 130px; }
+      .asset-grid.hcols-1 .item-card.h-card .dur-badge { font-size: 14px; padding: 2px 8px; }
+
+      /* --- NEW: SERIES SUB-SECTION CARD - ONE long full-width card per series
+         (like a YouTube playlist row): big picture on the left, series name +
+         "N Videos - Playlist" on the right, > arrow at the far right.
+         flex-direction: row is what puts the picture BESIDE the text (the base
+         .item-card is column, which stacked the picture on top of the text). --- */
+      .item-card.s-card { flex-direction: row; align-items: stretch; justify-content: flex-start; width: calc(100% - 12px); height: 180px; padding: 10px; }
+      .item-card.s-card .h-thumb { width: 30%; min-width: 30%; height: auto; align-self: stretch; }
+      .item-card.s-card .h-name { font-size: 21px; font-weight: 600; color: #eeeeee; }
+      .item-card.s-card .h-sub { font-size: 14px; margin-top: 10px; color: #888888; }
+      .item-card.s-card .h-go { font-size: 30px; color: #888888; margin: 0 10px 0 6px; }
+      .h-thumb { width: 33%; min-width: 33%; height: 100%; position: relative; background: #161616; border: 1px solid #222; border-radius: 6px; overflow: hidden; flex-shrink: 0; }
+      .item-card .h-thumb img { max-width: none; max-height: none; width: 100%; height: 100%; object-fit: contain; margin-bottom: 0; display: block; }
+      .h-info { flex: 1; min-width: 0; padding: 4px 0 4px 12px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; overflow: hidden; }
+      .item-card .h-name { font-size: 16px; font-weight: 400; text-align: left; color: #ccc; white-space: normal; width: 100%; display: block; line-height: 1.25; max-height: 75px; overflow: hidden; }
+      .item-card .h-sub { font-size: 12px; color: #777; margin-top: 8px; width: 100%; }
+      .dur-badge { position: absolute; right: 4px; bottom: 4px; background: rgba(0,0,0,0.85); border: 1px solid #333; color: #ffffff; font-size: 12px; padding: 1px 6px; border-radius: 4px; line-height: 1.4; }
+      .item-card .h-go { width: auto; display: block; color: #666; font-size: 22px; flex-shrink: 0; align-self: center; margin: 0 4px 0 2px; }
+      .item-card.active-item .h-sub, .item-card.active-item .h-go { color: #333 !important; }
+
+      /* --- NEW: SERIES HEADER (back button + series name, shown while inside one series) --- */
+      .series-header { display: flex; align-items: center; padding: 0 20px 12px 20px; background: #0a0a0a; flex-shrink: 0; }
+      .back-pill { background: #141414; border: 1px solid #333; color: #ccc; padding: 12px 22px; border-radius: 25px; font-size: 14px; cursor: pointer; outline: none; display: flex; align-items: center; flex-shrink: 0; }
+      .back-pill .ic { margin-right: 10px; font-size: 15px; color: #aaa; }
+      .back-pill:hover, .back-pill:focus { background: #252525; color: #fff; }
+      .series-title { margin-left: auto; font-size: 15px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 15px; }
+
+      /* --- TV REMOTE FOCUS CLASSES --- */
+      .cat-btn.focused-cat { background: #333; color: #fff; border-color: #fff; }
+      .item-card.focused-item { border-color: #ffffff !important; background: #1f1f1f; }
+
+      /* --- MOBILE STACKED LAYOUT --- */
+      @media (max-width: 768px) {
+        body { overflow-y: auto; display: block; height: auto; }
+        .header { height: 70px; padding: 10px 15px; justify-content: center; }
+        .header h1 { font-size: 24px; }
+        .live-clock-container { display: none !important; }
+        .main-container { flex-direction: column; height: auto; overflow: visible; display: block; }
+        .viewport-section { width: 100% !important; height: 35vh; min-height: 250px; position: -webkit-sticky; position: sticky; top: 0; z-index: 999; }
+        .viewport-section.maximized { position: fixed; height: 100% !important; z-index: 99999; }
+        .sidebar { width: 100% !important; height: auto; border-left: none; padding-right: 0 !important; overflow: visible; }
+        .scroll-controls-side { display: none; }
+        .category-container { padding: 10px 15px; }
+        .asset-grid { padding: 0 10px 30px 10px !important; overflow-y: visible; height: auto; }
+        .item-card { width: calc(50% - 10px) !important; height: 120px; margin: 0 5px 10px 5px; }
+        .item-card.h-card { height: 110px !important; }
+        .item-card.s-card { width: calc(100% - 10px) !important; height: 96px !important; }
+        .item-card.s-card .h-name { font-size: 15px; }
+        .item-card.s-card .h-go { font-size: 22px; }
+        .series-header { padding: 0 15px 10px 15px; }
+        .series-title { font-size: 13px; }
+      }
+    </style>
+  </head>
+  <body>
+
+    <div class="header">
+      <h1>C<span>ASSETS</span></h1>
+      <div class="live-clock-container" id="liveClockContainer">
+        <div class="analog-clock-wrapper">
+          <canvas id="analogClockCanvas" width="180" height="180"></canvas>
+        </div>
+        <span id="liveClock">--/--/---- --:--:-- --</span>
+      </div>
+    </div>
+
+    <div class="main-container">
+      <div class="viewport-section" id="viewportSection">
+        <video id="main-player" controls autoplay playsinline></video>
+        <div class="channel-toast" id="channelToast">Channel Name</div>
+        <div class="status-msg" id="statusMsg"></div>
+
+      </div>
+
+      <div class="sidebar">
+        <div class="search-container">
+          <input type="text" id="searchInput" placeholder="Search Channels..." oninput="filterItems()" onkeyup="filterItems()" />
+        </div>
+
+        <div class="scroll-controls-side">
+          <button class="scroll-btn" onclick="scrollGrid(-1)"><span class="ic" data-icon="up"></span></button>
+          <button class="scroll-btn" onclick="scrollGrid(1)"><span class="ic" data-icon="down"></span></button>
+        </div>
+
+        <div class="category-container" id="categoryContainer">
+            <button class="cat-btn active" onclick="switchCategory('All', this)">All</button>
+            <button class="cat-btn" onclick="switchCategory('Bangla', this)">Bangla</button>
+            <button class="cat-btn" onclick="switchCategory('Sports', this)">Sports</button>
+            <button class="cat-btn" onclick="switchCategory('Geography', this)">Geography</button>
+            <button class="cat-btn" onclick="switchCategory('Cartoon', this)">Cartoon</button>
+            <button class="cat-btn" onclick="switchCategory('Cartoon Movies', this)">Cartoon Movies</button>
+            <button class="cat-btn" onclick="switchCategory('The Tom & Jerry Show', this)">The Tom & Jerry Show</button>
+            <button class="cat-btn" onclick="switchCategory('Tom and Jerry Tales (2006–2008)', this)">Tom and Jerry Tales (2006–2008)</button>
+            <button class="cat-btn" onclick="switchCategory('Tom and Jerry in New York (2021)', this)">Tom and Jerry in New York (2021)</button>
+            <button class="cat-btn" onclick="switchCategory('Tom & Jerry Singapore (2023)', this)">Tom & Jerry Singapore (2023)</button>
+            <button class="cat-btn" onclick="switchCategory('TOM & JERRY (1940-1993)', this)">TOM & JERRY (1940-1993)</button>
+            <button class="cat-btn" onclick="switchCategory('TOM & JERRY MOVIES', this)">TOM & JERRY MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('MR Bean Movies', this)">MR Bean Movies</button>
+            <button class="cat-btn" onclick="switchCategory('Mr Bean Cartoon', this)">Mr Bean Cartoon</button>
+            <button class="cat-btn" onclick="switchCategory('Spiritual', this)">Spiritual</button>
+            <button class="cat-btn" onclick="switchCategory('SPIRITUAL MOVIES', this)">SPIRITUAL MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('Bangla News', this)">Bangla News</button>
+            <button class="cat-btn" onclick="switchCategory('International News', this)">International News</button>
+            <button class="cat-btn" onclick="switchCategory('Movies', this)">Movies</button>
+            <button class="cat-btn" onclick="switchCategory('FILMS', this)">FILMS</button>
+            <button class="cat-btn" onclick="switchCategory('SCI FI MOVIES', this)">SCI FI MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('SPACE MOVIES', this)">SPACE MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('TIME TRAVEL MOVIES', this)">TIME TRAVEL MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('AI & ROBOT MOVIES', this)">AI & ROBOT MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('SURVIVAL MOVIES', this)">SURVIVAL MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('ACTION MOVIES', this)">ACTION MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('ADVENTURE MOVIES', this)">ADVENTURE MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('COMEDY MOVIES', this)">COMEDY MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('MYSTERY & THRILLER MOVIES', this)">MYSTERY & THRILLER MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('HISTORICAL MOVIES', this)">HISTORICAL MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('HORROR MOVIES', this)">HORROR MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('INDIAN BANGLA MOVIES', this)">INDIAN BANGLA MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('BANGLADESHI MOVIES', this)">BANGLADESHI MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('MALAYALAM MOVIES', this)">MALAYALAM MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('TAMIL MOVIES', this)">TAMIL MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('TELUGU MOVIES', this)">TELUGU MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('HINDI MOVIES', this)">HINDI MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('KOREAN MOVIES', this)">KOREAN MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('CHINESE MOVIES', this)">CHINESE MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('JAPANESE MOVIES', this)">JAPANESE MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('THAI MOVIES', this)">THAI MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('VIETNAMESE MOVIES', this)">VIETNAMESE MOVIES</button>
+            <button class="cat-btn" onclick="switchCategory('SERIES', this)">SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('BANGLADESHI SERIES', this)">BANGLADESHI SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('INDIAN BANGLA SERIES', this)">INDIAN BANGLA SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('INDIAN SERIES', this)">INDIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('KOREAN SERIES', this)">KOREAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('AMERICAN SERIES', this)">AMERICAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('CHINESE SERIES', this)">CHINESE SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('JAPANESE SERIES', this)">JAPANESE SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('BRITISH SERIES', this)">BRITISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('NORWEGIAN SERIES', this)">NORWEGIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('RUSSIAN SERIES', this)">RUSSIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('SWEDISH SERIES', this)">SWEDISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('SPANISH SERIES', this)">SPANISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('AUSTRALIAN SERIES', this)">AUSTRALIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('GERMAN SERIES', this)">GERMAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('CANADIAN SERIES', this)">CANADIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('FRENCH SERIES', this)">FRENCH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('DUTCH SERIES', this)">DUTCH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('BRAZILIAN SERIES', this)">BRAZILIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('TURKISH SERIES', this)">TURKISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('BELGIAN SERIES', this)">BELGIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('ARABIC SERIES', this)">ARABIC SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('DANISH SERIES', this)">DANISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('THAI SERIES', this)">THAI SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('MEXICAN SERIES', this)">MEXICAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('FINNISH SERIES', this)">FINNISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('ITALIAN SERIES', this)">ITALIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('ARGENTINE SERIES', this)">ARGENTINE SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('POLISH SERIES', this)">POLISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('NEW ZEALAND SERIES', this)">NEW ZEALAND SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('FILIPINO SERIES', this)">FILIPINO SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('SOUTH AFRICAN SERIES', this)">SOUTH AFRICAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('CZECH SERIES', this)">CZECH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('IRISH SERIES', this)">IRISH SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('COLOMBIAN SERIES', this)">COLOMBIAN SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('PORTUGUESE SERIES', this)">PORTUGUESE SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('OTHER SERIES', this)">OTHER SERIES</button>
+            <button class="cat-btn" onclick="switchCategory('Indian', this)">Indian</button>
+            <button class="cat-btn" onclick="switchCategory('Others', this)">Others</button>
+        </div>
+
+        <div class="cat-nav-row">
+          <button class="cat-arrow-btn" onclick="shiftCategory(-1)"><span class="ic" data-icon="left"></span></button>
+          <button class="cat-arrow-btn" onclick="shiftCategory(1)"><span class="ic" data-icon="right"></span></button>
+        </div>
+
+        <!-- NEW: shown only while you are INSIDE one series (back button + series name) -->
+        <div class="series-header" id="seriesHeader" style="display:none;">
+          <button class="back-pill" id="seriesBackBtn"><span class="ic" data-icon="left"></span><span id="seriesBackLabel">ALL SERIES</span></button>
+          <div class="series-title" id="seriesTitle"></div>
+        </div>
+
+        <div class="asset-grid" id="assetGrid"></div>
+      </div>
+    </div>
+
+    <script>
+      /* ===================================================================
+         AMSPRM - lightweight IPTV player (ES5 only, built for Vewd / old
+         Chromium TV browsers, still works on modern desktop/mobile browsers)
+
+         Supported link types inside the playlist (.m3u / Gist):
+           - live HLS streams (.m3u8 or any other normal stream link)  -> hls.js / native
+           - direct files (.mp4 .m4v .webm .mkv .mov .ogv)             -> normal video player
+           - YouTube links (watch / youtu.be / shorts / embed)         -> YouTube embed player
+           - Google Drive links (file/d/ID, open?id=, uc?id=, ...)     -> direct file first,
+                                                                          then Drive preview player
+           - Vimeo / Dailymotion links                                 -> their embed players
+           - .html / .php pages                                        -> shown inside the player
+           - short forms:  yt:VIDEO_ID   gd:DRIVE_FILE_ID   embed:https://any-page
+         =================================================================== */
+      document.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+      function padZero(num) { return num < 10 ? '0' + num : num; }
+
+      // ---------- CONFIG ----------
+      var HLS_LIB_URL = "https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js";
+      var cacheBuster = new Date().getTime();
+      // NOTE: the commit hashes are removed from these links, so the website always reads the NEWEST version of each Gist.
+      // The playlist now comes from TWO Gists - both are downloaded at the SAME TIME
+      // and joined into ONE list (Gist 1 channels first, then Gist 2 channels).
+      var dataSourceUrls = [
+        "https://gist.githubusercontent.com/ayonpaulofficial-bit/52925b7545991dbe9aa7d2061b5e26ce/raw/sdyt1.m3u?cb=" + cacheBuster,
+        "https://gist.githubusercontent.com/ayonpaulofficial-bit/d6aa48ac8773c4396a5384e44de25344/raw/sdyt2.m3u?cb=" + cacheBuster
+      ];
+      var CACHE_KEY = "amsprm_playlist_v1";
+      var LOAD_TIMEOUT = 20000;   // live channel must start within 20s, otherwise retry
+      var LOAD_TIMEOUT_FILE = 35000; // video files / Drive may need longer to start
+      var STALL_RELOAD = 25000;   // frozen/buffering for 25s -> reload channel (live channels only)
+      var MAX_RETRIES = 2;        // automatic retries per channel
+      var SWITCH_DELAY = 250;     // wait after last channel press (protects weak TVs from fast zapping)
+      var CARD_CHUNK = 60;        // cards created per step - SMALL steps keep old TVs smooth while switching sections
+      var CONTROLS_HIDE_MS = 3000; // maximize mode: video bar + cursor hide after this much idle time
+      var DIGIT_WAIT_MS = 1500;    // number keys: wait this long for the next digit before playing
+
+      // ---------- REMOTE KEY CODES (Sony Bravia / Vewd) ----------
+      // If a button does nothing on your TV, open this page with  ?keys=1  at the end of the address,
+      // press the button, and the key code is shown on screen. Then put that number here.
+      var KEYS = {
+        toggleMax: [460],   // CC button  -> maximize / minimize
+        catPrev: [412],     // << rewind  -> previous section
+        catNext: [417],     // >> fast forward -> next section
+        pause: [19, 179],   // Pause button -> pause / play
+        play: [415],        // Play button  -> play
+        seekBack: [424, 177], // |<<  -> 10 seconds back
+        seekFwd: [425, 176]   // >>|  -> 10 seconds forward
+      };
+      /* Caption / subtitle cycling button:
+         Press once -> first subtitle language on, press again -> next language, ...
+         after the last language -> subtitles OFF, press again -> first language again.
+         Works only for HLS streams (hls.js subtitle tracks). For YouTube / Drive / embeds
+         shows "No subtitles available".
+
+         The button list below covers ALL common unused Sony Bravia remote buttons so the
+         smiley/face button on your remote should match one of them automatically.
+         If NONE of them work: open the page with ?keys=1 at the end of the address, press
+         your button, note the number shown on screen, and add it to the list below.
+
+         Codes included:
+           403 = Red color button
+           404 = Green color button
+           405 = Yellow color button
+           406 = Blue color button
+           413 = Teletext / Subtitle button
+           457 = Help / i-Manual / smiley button (most likely candidate)
+           458 = Settings / Action menu button */
+      KEYS.cycleSubtitle = [403, 404, 405, 406, 413, 457, 458];
+
+      /* SERIES navigation buttons (NEW) - ONLY inside the 4 series sections
+         (SERIES / BANGLADESHI SERIES / INDIAN SERIES / KOREAN SERIES):
+           - select a series card with:  number keys (1,2,3...)  or  the + / - buttons
+           - open the selected series:  the OK button (D-pad center)  or the
+             round > button (next track, right of STOP)
+           - from inside a series back to the list: the round < button
+             (prev track, left of STOP) or the TV BACK / RETURN button
+         The << / >> SECTION buttons (previous / next section) are NEVER touched by
+         this, so sections keep switching everywhere, also inside series sections.
+         If the round > / < buttons do nothing on your remote: open this page with
+         ?keys=1 , press the button, note the number shown on screen, and add it
+         to the lists below. */
+      // IMPORTANT: << (412) and >> (417) are NOT in these two lists, so the section
+      // buttons ALWAYS move sections (SERIES -> BANGLADESHI SERIES -> ...), also
+      // inside the series sections - exactly like before.
+      KEYS.seriesEnter = [425, 176];                  // round > (next track) -> opens the SELECTED series card in the series list. OK button opens it too.
+      KEYS.seriesBack = [424, 177, 456, 461, 10009];  // round < (prev track) / TV BACK -> from inside a series back to the series list
+      var KEY_NAMES = {     // same buttons, by name (used by browsers that report names)
+        toggleMax: ["ClosedCaptionToggle", "ClosedCaption", "Subtitle", "Captions"],
+        catPrev: ["MediaRewind"],
+        catNext: ["MediaFastForward"],
+        pause: ["MediaPlayPause", "MediaPause", "Pause"],
+        play: ["MediaPlay"],
+        seekBack: ["MediaTrackPrevious"],
+        seekFwd: ["MediaTrackNext"],
+        seriesEnter: ["MediaTrackNext", "MediaSelect", "Guide"],
+        seriesBack: ["MediaTrackPrevious", "Back", "BrowserBack"]
+      };
+      var SHOW_KEYS = /[?&]keys=1/.test(window.location.search);
+
+      // ---------- NEW FEATURE CONFIG ----------
+      // Sections that use the NEW horizontal card: movie poster on the LEFT 1/3,
+      // movie name on the RIGHT 2/3, and a duration badge on the poster.
+      // Add or remove section names here (lowercase). 'All' always keeps the old cards.
+var HORIZONTAL_CATS = [
+    "cartoon movies", "the tom & jerry show", "tom and jerry tales (2006–2008)", "films",
+    "tom and jerry in new york (2021)", "tom & jerry singapore (2023)", "tom & jerry (1940-1993)",
+    "tom & jerry movies", "mr bean movies", "spiritual movies",
+
+    "sci fi movies", "space movies", "time travel movies", "ai & robot movies",
+    "survival movies", "action movies", "adventure movies", "comedy movies",
+    "mystery & thriller movies", "historical movies", "horror movies",
+
+    "indian bangla movies", "bangladeshi movies", "malayalam movies", "tamil movies",
+    "telugu movies", "hindi movies", "korean movies", "chinese movies",
+    "japanese movies", "thai movies", "vietnamese movies",
+
+    "series", "bangladeshi series", "indian bangla series", "indian series",
+    "korean series", "spanish series", "australian series", "german series",
+    "canadian series", "japanese series", "french series", "dutch series",
+    "brazilian series", "turkish series", "belgian series", "arabic series",
+    "danish series", "thai series", "mexican series", "finnish series",
+    "italian series", "argentine series", "polish series", "new zealand series",
+    "filipino series", "south african series", "czech series", "irish series",
+    "colombian series", "portuguese series", "other series"
+];
+
+      // Sections that behave like a series list (one card per series, like a playlist).
+      // A section also becomes a series section AUTOMATICALLY when its items have
+      // series="..." in the playlist - so you can add new series sections in the
+      // Gist later without editing this file. ('All' never shows series cards.)      
+      var SERIES_CATS = ["bangladeshi movies", "series", "bangladeshi series", "indian bangla series", "indian series", "korean series", "spanish series", "australian series", "german series", "canadian series", "japanese series", "french series", "dutch series", "brazilian series", "turkish series", "belgian series", "arabic series", "danish series", "thai series", "mexican series", "finnish series", "italian series", "argentine series", "polish series", "new zealand series", "filipino series", "south african series", "czech series", "irish series", "colombian series", "portuguese series", "other series"
+];
+      // NEW: how many movie cards sit side by side in ONE row inside the movie sections:
+      //   1 = one long full-width card per row (posters big and readable - default now)
+      //   2 = two cards per row (put 2 here to go back to the smaller cards)
+      var MOVIE_COLUMNS = 1;
+
+      // NEW: pictures for the series sub-section cards (the long full-width cards).
+      // The name on the left must be EXACTLY the same as series="..." in the playlist.
+      // If a series is not in this list, the picture of its first episode
+      // (tvg-logo="...") is used instead. Paste your picture links here:
+      var SERIES_PICTURES = {
+        // "A" : "https://example.com/series-a-picture.jpg",
+        // "Wednesday - Season 1" : "https://example.com/wednesday-picture.jpg"
+      };
+
+      /* NEW playlist attributes (put them inside the #EXTINF line, next to tvg-logo):
+
+         series="..."   -> groups episodes into ONE series card inside the series sections.
+                          All episodes with the same series="..." value are one series.
+                          The series card is ONE long full-width card (like a YouTube
+                          playlist row): big picture on the left, series name +
+                          "N Videos - Playlist" on the right, > arrow at the end.
+                          The picture comes from the SERIES_PICTURES list in this code -
+                          if the series is not in that list, the first episode's tvg-logo
+                          is used. OK / click on the card shows ONLY that series' videos.
+
+         duration="..." -> shows a duration badge on the poster, like "1:28:30" or "12:38".
+                          Accepted forms: duration="2:28:30"  duration="88:30"  duration="128" (minutes)
+                          gcdn: links get the duration AUTOMATICALLY (no attribute needed).
+
+         Example (a 7-episode series):
+           #EXTINF:-1 tvg-logo="https://.../wed.jpg" series="Wednesday - Season 1",Wednesday S01 E01
+           https://.../video1.m3u8
+           #EXTINF:-1 tvg-logo="https://.../wed.jpg" series="Wednesday - Season 1",Wednesday S01 E02
+           https://.../video2.m3u8
+
+         Example (a movie with poster + duration badge):
+           #EXTINF:-1 tvg-logo="https://.../interstellar.jpg" duration="2:49:00",Interstellar (2014)
+           gcdn:movie:43565:1850|https://cache.vdrk.site/v1/vtt/movie/157333/English.vtt
+           NEW: SEVERAL subtitle links can follow after more | signs - the CC button cycles them:
+           gcdn:movie:43565:1850|https://cache.vdrk.site/v1/vtt/movie/157333/English.vtt|https://cache.vdrk.site/v1/vtt/movie/157333/Bangla.vtt
+
+         NEW: the subtitle links after | can also be separated by COMMAS - | and , both work:
+           gcdn:movie:56464:1503|https://site/en.vtt,https://site/bn.vtt
+
+         NEW: ANY link type (not only gcdn:) can carry subtitle links after | -
+         direct .m3u8 streams and .mp4 files too:
+           https://site.com/movie/index.m3u8|https://site/en.vtt,https://site/bn.vtt */
+
+      // ---------- ICONS (inline SVG, no external icon font) ----------
+      var ICONS = {
+        up: "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z",
+        down: "M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z",
+        left: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
+        right: "M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"
+      };
+      function setIcon(el, name) {
+        if (!el || el._icon === name) return;
+        el._icon = name;
+        el.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + ICONS[name] + '"></path></svg>';
+      }
+      (function initIcons() {
+        var els = document.querySelectorAll("[data-icon]");
+        for (var i = 0; i < els.length; i++) { setIcon(els[i], els[i].getAttribute("data-icon")); }
+      })();
+
+      // ---------- STATE ----------
+      var masterItems = [];
+      var displayItems = [];
+      var cardEls = [];
+      var activeChannel = null;
+
+      var corePlayer = document.getElementById("main-player");
+      var assetGrid = document.getElementById("assetGrid");
+      var viewportSection = document.getElementById("viewportSection");
+      var categoryContainer = document.getElementById("categoryContainer");
+      var channelToast = document.getElementById("channelToast");
+      var statusMsg = document.getElementById("statusMsg");
+      var searchInput = document.getElementById("searchInput");
+
+      var hlsPlayer = null;
+      var embedFrame = null;     // iframe used for YouTube / Drive preview / web pages
+      var activeSource = null;   // resolved info of the channel that is playing now
+      var currentIsVod = false;  // true for video files (no auto reload while buffering)
+      var toastTimer = null, statusTimer = null;
+      var loadTimer = null, stallTimer = null, reloadTimer = null, retryTimer = null, switchTimer = null, logoTimer = null;
+      var playToken = 0;        // every channel switch gets a new token -> old callbacks are ignored
+      var gridToken = 0;
+      var hlsSubIndex = -1;     // current subtitle track index for cycleSubtitles (-1 = off)
+      var nativeSubIndex = -1;  // NEW: current playlist-subtitle language (sub: / gcdn:...|sub / any |sub link)
+      var currentAttempt = 0;
+      var hlsWaitTries = 0;       // PERF: how long we already waited for hls.js on this channel
+      var bootedFromCache = false; // PERF: true = the saved list was shown at startup
+      var initialLoad = true;
+      var isMax = false, nativeFs = false;
+
+      // TV Remote Navigation States
+      // Laptop / PC = mouse-capable device that is not a TV browser. TVs keep the D-pad behaviour.
+      var uaStr = navigator.userAgent || "";
+      var isTvUA = /Vewd|SmartTV|SMART-TV|HbbTV|Bravia|Web0S|webOS|Tizen|NetCast|CrKey|Roku|AFTM|AFTT|Sony|Opera TV/i.test(uaStr);
+      var hoverFine = false;
+      try { hoverFine = !!(window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches); } catch (e) {}
+      var isLaptop = hoverFine && !isTvUA;
+      var swapping = false;
+      var autoMuted = false;
+      var lastDblClick = 0;   // time of our own double click (the browser may also fire its own video fullscreen)
+
+      var controlsTimer = null;            // hides the video bar in maximize mode
+      var lastWake = 0;
+      var lastMouseX = -1, lastMouseY = -1;
+      var digitBuffer = "";                // number keys typed so far
+      var digitTimer = null;
+
+      var currentNavState = 'category'; // 'search', 'category', 'grid'
+      var currentGridIndex = 0;
+      var currentCatIndex = 0;
+
+      // NEW: series browsing state
+      var currentCatName = 'All';   // name of the section that is open now
+      var currentSeries = null;    // series="..." value that is open now (null = list / normal section)
+      var catIsSeries = false;     // true when the open section shows series cards
+      var gridItems = [];          // what the grid shows: {kind:"item", item} or {kind:"series", ...}
+      var seriesHeader = document.getElementById("seriesHeader");
+      var seriesTitle = document.getElementById("seriesTitle");
+      var seriesBackLabel = document.getElementById("seriesBackLabel");
+      var seriesBackBtn = document.getElementById("seriesBackBtn");
+
+
+      // ---------- TOAST + STATUS ----------
+      function showToast(text) {
+        channelToast.textContent = text;
+        if (channelToast.className.indexOf("show") === -1) { channelToast.className += " show"; }
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function() { channelToast.className = channelToast.className.replace(" show", ""); }, 2500);
+      }
+
+      function showStatus(text, autoHide) {
+        statusMsg.textContent = text;
+        statusMsg.style.display = "block";
+        clearTimeout(statusTimer);
+        if (autoHide) { statusTimer = setTimeout(function() { statusMsg.style.display = "none"; }, autoHide); }
+      }
+
+      function hideStatus() {
+        clearTimeout(statusTimer);
+        statusMsg.style.display = "none";
+      }
+
+      // ---------- CLOCK (face is drawn once, only hands redraw) ----------
+      var clockCanvas = document.getElementById("analogClockCanvas");
+      var faceCanvas = null;
+
+      function buildClockFace() {
+        faceCanvas = document.createElement("canvas");
+        faceCanvas.width = clockCanvas.width;
+        faceCanvas.height = clockCanvas.height;
+        var ctx = faceCanvas.getContext("2d");
+        var radius = faceCanvas.width / 2;
+        ctx.translate(radius, radius);
+        var r = radius * 0.92;
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, 2 * Math.PI);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = r * 0.06;
+        ctx.stroke();
+        for (var i = 0; i < 60; i++) {
+          var angle = i * Math.PI / 30;
+          ctx.rotate(angle);
+          ctx.beginPath();
+          if (i % 5 === 0) {
+            ctx.lineWidth = r * 0.04;
+            ctx.moveTo(0, -r * 0.98);
+            ctx.lineTo(0, -r * 0.86);
+          } else {
+            ctx.lineWidth = r * 0.015;
+            ctx.moveTo(0, -r * 0.98);
+            ctx.lineTo(0, -r * 0.92);
+          }
+          ctx.strokeStyle = "#000000";
+          ctx.stroke();
+          ctx.rotate(-angle);
+        }
+        ctx.fillStyle = "#000000";
+        ctx.font = "bold " + Math.round(r * 0.19) + "px Arial, sans-serif";
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "center";
+        for (var num = 1; num <= 12; num++) {
+          var numAngle = num * Math.PI / 6;
+          ctx.fillText(num.toString(), Math.sin(numAngle) * (r * 0.72), -Math.cos(numAngle) * (r * 0.72));
+        }
+      }
+
+      function drawHand(ctx, angle, width, back, len, color) {
+        ctx.save();
+        ctx.rotate(angle);
+        ctx.lineWidth = width;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, back);
+        ctx.lineTo(0, -len);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function updatePremiumClock() {
+        if (!clockCanvas) return;
+        if (document.hidden || isMax) return; // nothing visible, save CPU
+        try {
+          if (!faceCanvas) buildClockFace();
+          var ctx = clockCanvas.getContext("2d");
+          var width = clockCanvas.width, height = clockCanvas.height;
+          var radius = width / 2;
+          var r = radius * 0.92;
+
+          // --- BANGLADESH TIME (UTC+6) ---
+          var rawNow = new Date();
+          var utcTime = rawNow.getTime() + (rawNow.getTimezoneOffset() * 60000);
+          var bdTime = new Date(utcTime + (3600000 * 6));
+          var hr = bdTime.getHours() % 12;
+          var min = bdTime.getMinutes();
+          var sec = bdTime.getSeconds();
+
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(faceCanvas, 0, 0);
+          ctx.save();
+          ctx.translate(radius, radius);
+          drawHand(ctx, (hr * Math.PI / 6) + (min * Math.PI / 360) + (sec * Math.PI / 21600), r * 0.065, r * 0.12, r * 0.52, "#000000");
+          drawHand(ctx, (min * Math.PI / 30) + (sec * Math.PI / 1800), r * 0.045, r * 0.12, r * 0.76, "#000000");
+          drawHand(ctx, sec * Math.PI / 30, r * 0.018, r * 0.22, r * 0.84, "#ff3333");
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.045, 0, 2 * Math.PI);
+          ctx.fillStyle = "#ff3333";
+          ctx.fill();
+          ctx.lineWidth = r * 0.01;
+          ctx.strokeStyle = "#000000";
+          ctx.stroke();
+          ctx.restore();
+
+          var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+          var ampm = bdTime.getHours() >= 12 ? 'PM' : 'AM';
+          var dHrs = bdTime.getHours() % 12;
+          dHrs = dHrs ? dHrs : 12;
+          var strTime = padZero(dHrs) + ':' + padZero(min) + ':' + padZero(sec) + ' ' + ampm;
+          var clockDisplay = document.getElementById("liveClock");
+          if (clockDisplay) {
+            clockDisplay.textContent = padZero(bdTime.getDate()) + " " + months[bdTime.getMonth()] + " " + bdTime.getFullYear() + " | " + strTime;
+          }
+        } catch (err) { /* clock must never break the player */ }
+      }
+      setInterval(updatePremiumClock, 1000);
+      updatePremiumClock();
+
+      categoryContainer.addEventListener('wheel', function(e) {
+        e.preventDefault();
+        categoryContainer.scrollLeft += (e.deltaX || e.deltaY);
+      });
+
+      // ---------- NEW: DURATION (badge text on the movie posters) ----------
+      function formatDur(sec) {
+        sec = Math.round(sec);
+        if (sec < 0) sec = 0;
+        var h = Math.floor(sec / 3600);
+        var m = Math.floor((sec % 3600) / 60);
+        var s = sec % 60;
+        return h > 0 ? (h + ":" + padZero(m) + ":" + padZero(s)) : (m + ":" + padZero(s));
+      }
+
+      // duration="..." playlist attribute -> readable badge text ("1:28:30", "88:30", minutes)
+      function parseDurationText(txt) {
+        var s = String(txt || "").replace(/^\s+|\s+$/g, '').toLowerCase().replace(/\s*min(ute)?s?$/, '');
+        if (!s) return "";
+        var p = s.split(":");
+        var i;
+        for (i = 0; i < p.length; i++) { if (!/^\d+$/.test(p[i])) return ""; }
+        var h = 0, m = 0, sec = 0;
+        if (p.length === 3) { h = +p[0]; m = +p[1]; sec = +p[2]; }
+        else if (p.length === 2) { m = +p[0]; sec = +p[1]; }
+        else if (p.length === 1) { m = +p[0]; }
+        else { return ""; }
+        return formatDur(h * 3600 + m * 60 + sec);
+      }
+
+      // ---------- PLAYLIST LOADING (retry + offline cache) ----------
+      function parsePlaylist(text) {
+        var items = [];
+        var lines = text.split("\n");
+        var currentItem = null;
+        for (var i = 0; i < lines.length; i++) {
+          var line = lines[i].replace(/^\s+|\s+$/g, '');
+          if (line.indexOf("#EXTINF") === 0) {
+            var name = "Unknown Channel", logo = "", group = "Others";
+            var commaPos = line.lastIndexOf(",");
+            if (commaPos !== -1) {
+              var n = line.substring(commaPos + 1).replace(/^\s+|\s+$/g, '');
+              if (n) name = n;
+            }
+            var logoMatch = line.match(/tvg-logo="(.*?)"/);
+            if (logoMatch) logo = logoMatch[1];
+            var groupMatch = line.match(/group-title="(.*?)"/);
+            if (groupMatch && groupMatch[1]) group = groupMatch[1];
+            // NEW: series="..." groups episodes into one series card, duration="..." shows the badge
+            var seriesMatch = line.match(/series="(.*?)"/);
+            var durMatch = line.match(/duration="(.*?)"/);
+            currentItem = { name: name, logo: logo, category: group,
+                            series: seriesMatch ? seriesMatch[1] : "",
+                            durText: durMatch ? parseDurationText(durMatch[1]) : "" };
+          } else if (line && line.indexOf("#") !== 0 && currentItem) {
+            currentItem.url = line;
+            // NEW: gcdn links get the duration automatically (every segment is 5.5 seconds)
+            if (!currentItem.durText) {
+              var gcdnDur = String(currentItem.url).match(/^gcdn:(?:tv|movie):\d+:(\d+)/i);
+              if (gcdnDur) currentItem.durText = formatDur(parseInt(gcdnDur[1], 10) * 5.5);
+            }
+            items.push(currentItem);
+            currentItem = null;
+          }
+        }
+        return items;
+      }
+
+      function applyPlaylist(text, silent) {
+        var items = parsePlaylist(text);
+        if (!items.length) return false;
+        var previous = null;
+        try { previous = window.localStorage.getItem(CACHE_KEY); } catch (e) {}
+        masterItems = items;
+        hideStatus();
+        if (!silent) {
+          switchCategory('All', document.querySelector('.cat-btn.active'));
+        } else if (text !== previous) {
+          refreshCurrentView();   // the Gist really changed -> quietly rebuild the OPEN view
+        }
+        return true;
+      }
+
+      // PERF: after a silent background update, rebuild ONLY the section the user is
+      // browsing right now. Keeps the open section + open series, never jumps back to
+      // 'All', and does nothing at all when the Gist content did not change.
+      function refreshCurrentView() {
+        var keepCat = currentCatName;
+        displayItems = [];
+        var wanted = keepCat.toLowerCase();
+        for (var j = 0; j < masterItems.length; j++) {
+          if (keepCat === 'All' || masterItems[j].category.toLowerCase() === wanted) { displayItems.push(masterItems[j]); }
+        }
+        if (currentSeries) {
+          var stillThere = false;
+          for (var k = 0; k < displayItems.length; k++) { if (displayItems[k].series === currentSeries) { stillThere = true; break; } }
+          if (!stillThere) { currentSeries = null; }
+        }
+        if (currentGridIndex > displayItems.length) { currentGridIndex = 0; }
+        buildGrid();
+        if (currentSeries) { showSeriesHeader(); } else { hideSeriesHeader(); }
+        if (searchInput.value) { filterItems(); }
+        setTimeout(updateFocusUI, 50);
+      }
+
+      function loadPlaylist(attempt) {
+        // Download BOTH Gists at the same time, then join them into ONE playlist
+        // (exactly like the old single Gist - same retry, same offline cache).
+        var results = new Array(dataSourceUrls.length);
+        var waiting = dataSourceUrls.length;
+        function allDone() {
+          var texts = [];
+          for (var i = 0; i < results.length; i++) { if (results[i]) { texts.push(results[i]); } }
+          if (texts.length) {
+            var merged = texts.join("\n");
+            if (applyPlaylist(merged, bootedFromCache)) {
+              try { window.localStorage.setItem(CACHE_KEY, merged); } catch (e) {}
+            } else {
+              showStatus("The channel list is empty");
+            }
+          } else if (attempt < 3) {
+            showStatus("Loading channel list... (retry " + (attempt + 1) + ")");
+            setTimeout(function() { loadPlaylist(attempt + 1); }, 2000);
+          } else {
+            var cached = null;
+            try { cached = window.localStorage.getItem(CACHE_KEY); } catch (e) {}
+            if (cached && applyPlaylist(cached)) {
+              showStatus("Offline: showing saved channel list", 5000);
+            } else {
+              showStatus("Could not load the channel list. Check internet and reload.");
+            }
+          }
+        }
+        for (var u = 0; u < dataSourceUrls.length; u++) {
+          (function(url, slot) {
+            var xhr = new XMLHttpRequest();
+            try {
+              xhr.open("GET", url, true);
+              xhr.timeout = 15000;
+              xhr.onload = function() {
+                if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText) { results[slot] = xhr.responseText; }
+                waiting--;
+                if (waiting === 0) { allDone(); }
+              };
+              xhr.onerror = function() { waiting--; if (waiting === 0) { allDone(); } };
+              xhr.ontimeout = function() { waiting--; if (waiting === 0) { allDone(); } };
+              xhr.send();
+            } catch (e) { waiting--; if (waiting === 0) { allDone(); } }
+          })(dataSourceUrls[u], u);
+        }
+      }
+
+      // hls.js is loaded in the background so the page appears instantly,
+      // even if the CDN is slow. If it never loads, native HLS is used.
+      function loadHlsLib(done) {
+        if (typeof Hls !== 'undefined') { done(); return; }
+        var called = false;
+        function finish() { if (called) return; called = true; clearTimeout(t); done(); }
+        var t = setTimeout(finish, 8000);
+        try {
+          var s = document.createElement("script");
+          s.src = HLS_LIB_URL;
+          s.onload = finish;
+          s.onerror = finish;
+          document.head.appendChild(s);
+        } catch (e) { finish(); }
+      }
+
+      showStatus("Loading channel list...");
+      /* PERF: show the SAVED playlist IMMEDIATELY (if this TV opened the page before),
+         then quietly download the fresh list from the Gist in the background.
+         The page becomes usable in about 1 second, instead of waiting for the Gist
+         download first (that was the slow startup on the TV). */
+      var bootCache = null;
+      try { bootCache = window.localStorage.getItem(CACHE_KEY); } catch (e) {}
+      if (bootCache && applyPlaylist(bootCache, false)) {
+        bootedFromCache = true;
+        showStatus("Updating channel list...", 4000);
+      }
+      loadHlsLib(function() {});   // hls.js downloads in PARALLEL - it no longer blocks the list
+      loadPlaylist(0);             // fresh list from the Gist, applied silently when it arrives
+
+      // ---------- CATEGORY / GRID ----------
+
+      // NEW: is this section name one of the series sections?
+      function isNamedSeriesCat(name) {
+        var n = String(name || "").toLowerCase();
+        for (var i = 0; i < SERIES_CATS.length; i++) { if (n === SERIES_CATS[i]) return true; }
+        return false;
+      }
+
+      // NEW: does the open section contain any series="..." items? (auto series section)
+      function hasSeriesItems() {
+        for (var i = 0; i < displayItems.length; i++) {
+          if (displayItems[i].series) return true;
+        }
+        return false;
+      }
+
+      // NEW: should the cards of the open section use the horizontal movie layout?
+      function useHorizontalCards() {
+        if (currentCatName === 'All') return false;
+        var n = currentCatName.toLowerCase();
+        for (var i = 0; i < HORIZONTAL_CATS.length; i++) { if (n === HORIZONTAL_CATS[i]) return true; }
+        return false;
+      }
+
+      // NEW: all episodes of one series, in playlist order (you control the order in the Gist)
+      function episodesOf(seriesName) {
+        var out = [];
+        for (var i = 0; i < displayItems.length; i++) {
+          if (displayItems[i].series === seriesName) out.push(displayItems[i]);
+        }
+        return out;
+      }
+
+      function showSeriesHeader() {
+        if (!seriesHeader) return;
+        if (seriesTitle) { seriesTitle.textContent = currentSeries; }
+        if (seriesBackLabel) { seriesBackLabel.textContent = "ALL " + currentCatName.toUpperCase(); }
+        seriesHeader.style.display = "";   // back to the CSS value (flex row)
+      }
+
+      function hideSeriesHeader() {
+        if (!seriesHeader) return;
+        seriesHeader.style.display = "none";
+      }
+
+      // NEW: open one series (series card click / number key / right-of-CC button)
+      function openSeries(seriesName) {
+        if (!seriesName) return;
+        currentSeries = seriesName;
+        searchInput.value = "";
+        currentGridIndex = 0;
+        currentNavState = 'grid';
+        assetGrid.scrollTop = 0;   // NEW: reset scroll BEFORE building (lazy build)
+        buildGrid();
+        showSeriesHeader();
+        showToast(seriesName + "  -  " + episodesOf(seriesName).length + " videos");
+        setTimeout(updateFocusUI, 50);
+      }
+
+      // NEW: back from one series to the series list (left-of-CC button / back pill)
+      function closeSeries() {
+        currentSeries = null;
+        searchInput.value = "";
+        currentGridIndex = 0;
+        currentNavState = 'grid';
+        assetGrid.scrollTop = 0;   // NEW: reset scroll BEFORE building (lazy build)
+        buildGrid();
+        hideSeriesHeader();
+        showToast("All series");
+        setTimeout(updateFocusUI, 50);
+      }
+      if (seriesBackBtn) { seriesBackBtn.onclick = function() { closeSeries(); }; }
+
+      // NEW: the list the grid shows right now
+      //   series list  -> one {kind:"series"} card per series + single videos as normal cards
+      //   inside a series -> only that series' episodes
+      //   everywhere else -> all items of the section (exactly like before)
+      function computeGridItems() {
+        var out = [], i;
+        if (catIsSeries && !currentSeries) {
+          var seen = {};
+          for (i = 0; i < displayItems.length; i++) {
+            var it = displayItems[i];
+            if (it.series) {
+              if (!seen[it.series]) {
+                seen[it.series] = { kind: "series", name: it.series, logo: it.logo || "", episodes: [] };
+                out.push(seen[it.series]);
+              }
+              if (!seen[it.series].logo && it.logo) seen[it.series].logo = it.logo;
+              seen[it.series].episodes.push(it);
+            } else {
+              out.push({ kind: "item", item: it });
+            }
+          }
+          return out;
+        }
+        if (currentSeries) {
+          var eps = episodesOf(currentSeries);
+          for (i = 0; i < eps.length; i++) { out.push({ kind: "item", item: eps[i] }); }
+          return out;
+        }
+        for (i = 0; i < displayItems.length; i++) { out.push({ kind: "item", item: displayItems[i] }); }
+        return out;
+      }
+
+      // NEW: readable name of a grid entry (used in the number-key toasts)
+      function gridName(g) {
+        if (!g) return "";
+        if (g.kind === "series") return g.name;
+        return g.item ? g.item.name : "";
+      }
+
+      // NEW: the right-of-CC button opens the series card you are on
+      //      (D-pad focused card, otherwise the first card)
+      function enterFocusedSeries() {
+        var idx = 0;
+        if (currentNavState === 'grid' && cardEls[currentGridIndex] && currentGridIndex < cardEls.length) { idx = currentGridIndex; }
+        if (!cardEls[idx]) {
+          // NEW: lazy cards - the card is not built yet -> open the item directly
+          var g = gridItems[idx];
+          if (!g) return;
+          if (g.kind === "series") { openSeries(g.name); } else { streamSource(g.item); }
+          return;
+        }
+        ensureVisible(cardEls[idx]);
+        cardEls[idx].click();   // series card -> opens it, single video -> plays it (like before)
+      }
+
+      // NEW: the + / - buttons (channel up/down) inside a series section's LIST move the
+      //      selection ring to the previous / next series card, wrapping around at the
+      //      ends. After moving, open the selected card with the OK button or the
+      //      round > button (right of STOP).
+      function seriesListStep(step) {
+        if (!gridItems.length) return;
+        currentNavState = 'grid';
+        if (currentGridIndex < 0 || currentGridIndex >= gridItems.length) { currentGridIndex = 0; }
+        currentGridIndex = (currentGridIndex + step + gridItems.length) % gridItems.length;
+        ensureCardBuilt(currentGridIndex);   // NEW: lazy cards - build up to the selected card
+        updateFocusUI();
+        showToast((currentGridIndex + 1) + "/" + gridItems.length + "  -  " + gridName(gridItems[currentGridIndex]));
+      }
+
+      function switchCategory(categoryName, element) {
+        var buttons = document.querySelectorAll(".cat-btn");
+        for (var i = 0; i < buttons.length; i++) {
+          buttons[i].className = buttons[i].className.replace(" active", "");
+          if (buttons[i] === element) { currentCatIndex = i; }
+        }
+        if (element) { element.className += " active"; }
+
+        searchInput.value = "";
+        displayItems = [];
+        var wanted = categoryName.toLowerCase();
+        for (var j = 0; j < masterItems.length; j++) {
+          if (categoryName === 'All' || masterItems[j].category.toLowerCase() === wanted) {
+            displayItems.push(masterItems[j]);
+          }
+        }
+
+        // NEW: series state of the newly opened section
+        currentCatName = categoryName;
+        currentSeries = null;
+        hideSeriesHeader();
+        // 'All' stays a flat list; a section is a series list by name OR if its items have series="..."
+        catIsSeries = (categoryName !== 'All') && (isNamedSeriesCat(categoryName) || hasSeriesItems());
+
+        currentGridIndex = 0;
+        assetGrid.scrollTop = 0;   // NEW: reset scroll BEFORE building (lazy build fills only the visible part)
+        buildGrid();
+        setTimeout(updateFocusUI, 50);
+      }
+
+      function centerCategoryButton(btn) {
+        if (!btn) return;
+        categoryContainer.scrollLeft = btn.offsetLeft - (categoryContainer.clientWidth - btn.offsetWidth) / 2;
+      }
+
+      function shiftCategory(dir) {
+        var buttons = document.querySelectorAll(".cat-btn");
+        var newIndex = currentCatIndex + dir;
+        if (newIndex < 0) newIndex = 0;
+        if (newIndex >= buttons.length) newIndex = buttons.length - 1;
+        if (newIndex === currentCatIndex) return;
+        currentCatIndex = newIndex;
+        buttons[currentCatIndex].click();
+        centerCategoryButton(buttons[currentCatIndex]);
+      }
+
+      function filterItems() {
+        var query = searchInput.value.toLowerCase();
+        // NEW: cards are built lazily - while searching, quietly build the rest in
+        // small background chunks so EVERY match is found (like before, but no freeze)
+        if (query && cardEls.length < gridItems.length) { gridKick(true); }
+        for (var i = 0; i < cardEls.length; i++) {
+          var show = (cardEls[i]._searchText || "").indexOf(query) !== -1;
+          var want = show ? "flex" : "none";
+          if (cardEls[i].style.display !== want) { cardEls[i].style.display = want; }
+        }
+        scheduleLogos();
+      }
+
+      /* NEW: direct .m3u8 movie links (like the img.hscow.com ones) have no
+         gcdn: segment count, so the duration badge cannot be computed from the
+         link alone. When such a card is built, the manifest is quietly fetched
+         ONCE in the background, all #EXTINF times are added up and the duration
+         badge appears on the card by itself (VOD manifests only - a live stream
+         has no end and no duration).
+         Built for Vewd: ES5 only, XMLHttpRequest (no fetch), at most 2 requests
+         at the same time, 12s timeout, fails silently. */
+      function vodM3u8Url(u) {
+        var v = String(u || "").split("|")[0];
+        if (!/\.m3u8(\?|#|$)/i.test(v)) return false;
+        return !/^(gcdn:|sub:|yt:|gd:|embed:)/i.test(v);
+      }
+
+      function resolveUrl(rel, base) {
+        try { return new URL(rel, base).href; } catch (e) {}
+        if (/^https?:\/\//i.test(rel)) return rel;
+        var root = String(base).split("?")[0].split("#")[0];
+        var cut = root.lastIndexOf("/");
+        return cut === -1 ? rel : root.substring(0, cut + 1) + rel;
+      }
+
+      // adds up every #EXTINF:seconds line; returns {total, ended, variant}
+      function sumExtinf(text) {
+        var lines = String(text || "").split("\n"), total = 0, ended = false, variant = "";
+        for (var i = 0; i < lines.length; i++) {
+          var ln = lines[i].replace(/^\s+|\s+$/g, "");
+          if (ln.indexOf("#EXTINF:") === 0) {
+            var t = parseFloat(ln.substring(8).split(",")[0]);
+            if (!isNaN(t) && t > 0) total += t;
+          } else if (ln.indexOf("#EXT-X-ENDLIST") === 0) {
+            ended = true;
+          } else if (!variant && ln.indexOf("#") !== 0 && /\.m3u8(\?|#|$)/i.test(ln)) {
+            variant = ln;   // master playlist -> first variant
+          }
+        }
+        return { total: total, ended: ended, variant: variant };
+      }
+
+      var durQueue = [], durBusy = 0;
+      var durHold = 0;   // NEW: while a new channel is starting, duration requests wait
+      function durPump() {
+        // NEW (Vewd): the TV has very few network connections. While a stream is
+        // starting, duration requests wait so the video never has to compete.
+        if (Date.now() < durHold) { if (durQueue.length) { setTimeout(durPump, 600); } return; }
+        // NEW: ONE request at a time (was 2) - much gentler on old TVs
+        while (durBusy < 1 && durQueue.length) {
+          var job = durQueue.shift();
+          durBusy++;
+          fetchM3u8Text(job.url, job.done);
+        }
+      }
+      function durDone() { durBusy--; durPump(); }
+
+      // NEW: leaving a section -> the duration requests still waiting for its
+      // cards are dropped (their cards are gone, and on a TV the never-ending
+      // background requests made section switching and the channel-wrap scroll
+      // feel hangy). _durTried is reset, so a badge that was still waiting is
+      // simply fetched again when that section is opened again. The ONE request
+      // already in flight is left alone - it only caches a number, it harms nothing.
+      function clearDurJobs() {
+        if (!durQueue) return;   // FIX: boot-from-cache runs before the queue is created - nothing to clear yet
+        for (var i = 0; i < durQueue.length; i++) {
+          var it = durQueue[i] && durQueue[i].item;
+          if (it && !it.durText) { it._durTried = false; }
+        }
+        durQueue.length = 0;
+      }
+
+      function fetchM3u8Text(url, done) {
+        var xhr = null;
+        try { xhr = new XMLHttpRequest(); } catch (e) { durDone(); return; }
+        var settled = false;
+        var guard = setTimeout(function() {
+          if (!settled) { settled = true; try { xhr.abort(); } catch (e) {} durDone(); }
+        }, 12000);
+        try {
+          xhr.open("GET", url, true);
+          xhr.onreadystatechange = function() {
+            if (settled) return;
+            if (xhr.readyState === 4) {
+              settled = true;
+              clearTimeout(guard);
+              var info = null;
+              if (xhr.status >= 200 && xhr.status < 300) { info = sumExtinf(xhr.responseText); }
+              durDone();
+              done(info, url);
+            }
+          };
+          xhr.send(null);
+        } catch (e) {
+          if (!settled) { settled = true; clearTimeout(guard); durDone(); }
+        }
+      }
+
+      // NEW: the card that is built without a duration asks for it here;
+      // when the answer arrives the badge is put on every built card of the item
+      function fetchVodDuration(item, thumbEl) {
+        if (!item || item._durTried) return;
+        item._durTried = true;   // only ONE attempt per video, ever
+        var base = String(item.url).split("|")[0];
+        durQueue.push({ url: base, item: item, done: function(info, fromUrl) {
+          if (info && info.total > 0 && info.ended) {
+            applyDur(item, thumbEl, formatDur(info.total));
+          } else if (info && info.variant) {
+            // master playlist -> read the FIRST variant playlist for the real times
+            durQueue.push({ url: resolveUrl(info.variant, fromUrl), item: item, done: function(v) {
+              if (v && v.total > 0 && v.ended) { applyDur(item, thumbEl, formatDur(v.total)); }
+            }});
+            durPump();
+          }
+        }});
+        durPump();
+      }
+
+      function applyDur(item, thumbEl, txt) {
+        if (!txt) return;
+        item.durText = txt;   // cards built later show the badge right away
+        if (thumbEl && !thumbEl._durBadged) {
+          thumbEl._durBadged = true;
+          var b = document.createElement("div");
+          b.className = "dur-badge";
+          b.textContent = txt;
+          thumbEl.appendChild(b);
+        }
+        for (var i = 0; i < cardEls.length; i++) {
+          var c = cardEls[i];
+          if (c && c._item === item && c._thumbEl && !c._thumbEl._durBadged) {
+            c._thumbEl._durBadged = true;
+            var b2 = document.createElement("div");
+            b2.className = "dur-badge";
+            b2.textContent = txt;
+            c._thumbEl.appendChild(b2);
+          }
+        }
+      }
+
+      function makeCard(entry) {
+        var card = document.createElement("div");
+
+        if (entry.kind === "series") {
+          // NEW: series card - ONE long full-width card per series (like a YouTube playlist):
+          // big picture left (SERIES_PICTURES in this code, or the first episode's tvg-logo),
+          // series name + "N Videos - Playlist" right, > arrow at the far right.
+          card.className = "item-card s-card";
+          var sThumb = document.createElement("div");
+          sThumb.className = "h-thumb";
+          card.appendChild(sThumb);
+          var sInfo = document.createElement("div");
+          sInfo.className = "h-info";
+          var sName = document.createElement("span");
+          sName.className = "h-name";
+          sName.textContent = entry.name;
+          sInfo.appendChild(sName);
+          var sSub = document.createElement("div");
+          sSub.className = "h-sub";
+          sSub.textContent = entry.episodes.length + (entry.episodes.length === 1 ? " Video" : " Videos") + " \u00B7 Playlist";
+          sInfo.appendChild(sSub);
+          card.appendChild(sInfo);
+          var sGo = document.createElement("span");
+          sGo.className = "h-go";
+          card.appendChild(sGo);
+          setIcon(sGo, "right");
+          // the search box can find a series by its name OR by any episode name
+          var sSearch = entry.name;
+          for (var si = 0; si < entry.episodes.length && si < 40; si++) { sSearch += " " + entry.episodes[si].name; }
+          var sPic = (SERIES_PICTURES && SERIES_PICTURES[entry.name]) ? SERIES_PICTURES[entry.name] : "";
+          card._logo = sPic || entry.logo || "";
+          card._thumbEl = sThumb;
+          card._item = null;
+          card._searchText = sSearch.toLowerCase();
+          card.onclick = (function(nm) { return function() { openSeries(nm); }; })(entry.name);
+          return card;
+        }
+
+        var item = entry.item;
+
+        if (useHorizontalCards()) {
+          // NEW: horizontal movie card - poster left 1/3, name right 2/3, duration badge
+          card.className = "item-card h-card" + ((activeChannel && activeChannel.url === item.url) ? " active-item" : "");
+          var thumb = document.createElement("div");
+          thumb.className = "h-thumb";
+          if (item.durText) {
+            var badge = document.createElement("div");
+            badge.className = "dur-badge";
+            badge.textContent = item.durText;
+            thumb.appendChild(badge);
+          }
+          // NEW: direct .m3u8 movie links - read the duration from the manifest quietly
+          // NEW (old-TV): the duration is fetched later, only when this card is near the screen
+          else if (vodM3u8Url(item.url)) { card._durFetch = thumb; }
+          card.appendChild(thumb);
+          var info = document.createElement("div");
+          info.className = "h-info";
+          var nm = document.createElement("span");
+          nm.className = "h-name";
+          nm.textContent = item.name;
+          info.appendChild(nm);
+          card.appendChild(info);
+          card._logo = item.logo || "";
+          card._thumbEl = thumb;
+          card._item = item;
+          card._searchText = item.name.toLowerCase();
+          card.onclick = (function(it) { return function() { streamSource(it); }; })(item);
+          return card;
+        }
+
+        // old vertical card (live channels, All, cartoons, news ... exactly as before)
+        card.className = "item-card" + ((activeChannel && activeChannel.url === item.url) ? " active-item" : "");
+        var label = document.createElement("span");
+        label.textContent = item.name;
+        card.appendChild(label);
+        card._logo = item.logo || "";
+        card._item = item;
+        card._searchText = item.name.toLowerCase();
+        card.onclick = (function(it) { return function() { streamSource(it); }; })(item);
+        return card;
+      }
+
+      /* PERF (Vewd / old TVs): the grid is built in small chunks until every card exists
+         (old-code style) - no big pass ever runs, so nothing freezes, and the wrap target
+         (the LAST channel) is always ready. Logos / durations load for visible cards only. */
+      var gridBuildIndex = 0;     // how many gridItems already have their card
+      var gridBuildTarget = -1;   // selection ring asked for this card -> build up to it
+      var gridFillAll = false;    // search: quietly build the whole list (small chunks, no freeze)
+      var gridChainRunning = false;
+      var pendingActiveUrl = null;  // NEW: active card not built yet -> highlight + scroll after the build
+
+      // true while the screen is not yet full of built cards
+      function gridNeedsMore() {
+        if (!cardEls.length) return true;
+        var last = cardEls[cardEls.length - 1];
+        if (last.style.display === "none") return true;   // searching - keep the list complete
+        var bottom = last.offsetTop + last.offsetHeight;
+        return bottom < assetGrid.scrollTop + assetGrid.clientHeight + 900;
+      }
+
+      function gridAddChunk() {
+        var myGrid = gridToken;
+        if (gridBuildIndex >= gridItems.length) { gridChainRunning = false; return; }
+        var frag = document.createDocumentFragment();
+        var end = Math.min(gridBuildIndex + ((gridBuildTarget !== -1) ? CARD_CHUNK * 2 : CARD_CHUNK), gridItems.length);
+        for (; gridBuildIndex < end; gridBuildIndex++) {
+          var c = makeCard(gridItems[gridBuildIndex]);
+          cardEls.push(c);
+          frag.appendChild(c);
+        }
+        assetGrid.appendChild(frag);
+        if (searchInput.value) { filterItems(); }   // new cards must follow the search too
+        var more = gridBuildIndex < gridItems.length;
+        // OLD-TV FIX: build the WHOLE grid quietly (old-code style) - the wrap target is always ready
+        var want = true;
+        if (more && want) {
+          // NEW: while a specific card is being waited for (channel wrap / selection
+          // ring) the chain runs fast, so the highlight + auto scroll arrive quickly
+          var step = (gridBuildTarget !== -1) ? 5 : 30;
+          setTimeout(function() { if (myGrid === gridToken) { gridAddChunk(); } }, step);
+        } else {
+          gridChainRunning = false;
+          // the selection ring asked for a card that is now built -> highlight it
+          if (gridBuildTarget !== -1 && gridBuildIndex > gridBuildTarget) { gridBuildTarget = -1; setTimeout(updateFocusUI, 60); }
+          // NEW: the active (white) card finished building after a channel wrap
+          // (e.g. the - button from the 1st channel straight to the LAST one) ->
+          // highlight + auto scroll to it now, exactly like before the lazy cards
+          if (pendingActiveUrl) {
+            var pu = pendingActiveUrl; pendingActiveUrl = null;
+            setTimeout(function() {
+              if (activeChannel && activeChannel.url === pu) { updateActiveCard(activeChannel); }
+            }, 120);
+            // NEW (Vewd): old TV browsers can need a moment before the positions of
+            // freshly built cards are real - a second, later attempt makes sure the
+            // auto scroll really lands (it does nothing if it already worked)
+            setTimeout(function() {
+              if (activeChannel && activeChannel.url === pu) { updateActiveCard(activeChannel); }
+            }, 450);
+          }
+        }
+        scheduleLogos();
+      }
+
+      function gridKick(fill) {
+        if (fill) { gridFillAll = true; }
+        if (gridChainRunning) return;
+        gridChainRunning = true;
+        gridAddChunk();
+      }
+
+      // NEW: the selection ring / a number key wants a card that is not built yet
+      //      -> quietly build the cards up to it, then highlight it
+      function ensureCardBuilt(idx) {
+        if (idx < 0 || idx < cardEls.length || idx >= gridItems.length) return;
+        gridBuildTarget = idx;
+        gridKick(false);
+      }
+
+      function buildGrid() {
+        gridItems = computeGridItems();   // NEW: grid content is decided here (series list / episodes / normal)
+        // NEW: movie cards per row (2 = normal, 1 = one long card per row) - MOVIE_COLUMNS in the config
+        assetGrid.className = "asset-grid" + (MOVIE_COLUMNS === 1 ? " hcols-1" : "");
+        gridToken++;
+        clearDurJobs();          // NEW: the old section's waiting duration requests are dropped
+        pendingActiveUrl = null; // NEW: the old section's pending wrap target is gone with it
+        assetGrid.innerHTML = "";
+        cardEls = [];
+        gridBuildIndex = 0;
+        gridBuildTarget = -1;
+        gridFillAll = false;
+        gridChainRunning = false;
+        gridKick(false);   // builds ONLY the cards near the screen - the rest comes while scrolling
+
+        if (initialLoad && displayItems.length > 0) {
+          initialLoad = false;
+          streamSource(displayItems[0], true);
+        }
+      }
+
+      // Logos are loaded only for cards near the screen (saves memory & bandwidth on TVs)
+      function loadVisibleLogos() {
+        var winH = window.innerHeight || document.documentElement.clientHeight || 800;
+        for (var i = 0; i < cardEls.length; i++) {
+          var c = cardEls[i];
+          if (c._logo === "" || c._logo === null) continue;
+          if (c.style.display === "none") continue;
+          var r = c.getBoundingClientRect();
+          if (r.top > winH + 300) break;
+          if (r.bottom < -300) continue;
+          var img = document.createElement("img");
+          img.onerror = (function(el) { return function() { if (el.parentNode) el.parentNode.removeChild(el); }; })(img);
+          img.src = c._logo;
+          if (c._thumbEl) { c._thumbEl.appendChild(img); }   // NEW: horizontal card -> poster goes into the left box
+          else { c.insertBefore(img, c.firstChild); }
+          c._logo = null;
+        }
+      }
+
+      // NEW (old-TV): duration badges are fetched ONLY for cards near the screen, like the logos
+      function loadVisibleDurations() {
+        var winH = window.innerHeight || document.documentElement.clientHeight || 800;
+        for (var i = 0; i < cardEls.length; i++) {
+          var c = cardEls[i];
+          if (!c._durFetch) continue;
+          if (c.style.display === "none") continue;
+          var r = c.getBoundingClientRect();
+          if (r.top > winH + 300) break;
+          if (r.bottom < -300) continue;
+          var th = c._durFetch; c._durFetch = null;
+          fetchVodDuration(c._item, th);
+        }
+      }
+
+      function scheduleLogos() {
+        // NEW: scrolled near the end of the built cards -> quietly build the next chunk
+        if (gridBuildIndex < gridItems.length && !searchInput.value && (gridNeedsMore() || gridBuildTarget !== -1)) { gridKick(false); }
+        if (logoTimer) return;
+        logoTimer = setTimeout(function() { logoTimer = null; loadVisibleLogos(); loadVisibleDurations(); }, 150);
+      }
+      assetGrid.addEventListener("scroll", scheduleLogos);
+      window.addEventListener("scroll", scheduleLogos);
+      window.addEventListener("resize", scheduleLogos);
+
+      function ensureVisible(el) {
+        var g = assetGrid;
+        if (g.scrollHeight <= g.clientHeight + 2) return; // page scrolls instead (mobile)
+        var top = el.offsetTop, bottom = top + el.offsetHeight;
+        if (top < g.scrollTop + 10) { g.scrollTop = top - 10; }
+        else if (bottom > g.scrollTop + g.clientHeight - 10) { g.scrollTop = bottom - g.clientHeight + 10; }
+      }
+
+      function scrollGrid(dir) { assetGrid.scrollTop += dir * 250; }
+
+      // ---------- LINK TYPES (YouTube / Drive / files / pages / live streams) ----------
+      function ytEmbedUrl(id) {
+        var o = "";
+        try {
+          if (window.location.protocol.indexOf("http") === 0) {
+            o = "&origin=" + encodeURIComponent(window.location.origin || (window.location.protocol + "//" + window.location.host));
+          }
+        } catch (e) {}
+        // enablejsapi=1 lets the remote's Pause / 10-second buttons control the YouTube player
+        return "https://www.youtube.com/embed/" + id + "?autoplay=1&rel=0&playsinline=1&controls=1&fs=1&iv_load_policy=3&enablejsapi=1" + o;
+      }
+
+      function driveSource(id) {
+        return {
+          type: "file",
+          src: "https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t",
+          fallback: "https://drive.google.com/file/d/" + id + "/preview"   // used if the direct file does not play
+        };
+      }
+
+      // NEW: splits subtitle links that are separated by | OR , into a clean array
+      function splitSubs(txt) {
+        var out = [], parts = String(txt || "").split(/[|,]/);
+        for (var i = 0; i < parts.length; i++) {
+          var one = parts[i].replace(/^\s+|\s+$/g, '');
+          if (one) out.push(one);
+        }
+        return out;
+      }
+
+      // Looks at a playlist link and decides how it must be played
+      function resolveSource(raw) {
+        var u = String(raw || "").replace(/^\s+|\s+$/g, '');
+        var m;
+
+        // NEW: ANY link (direct .m3u8 stream, .mp4 file, ...) can carry subtitle
+        // link(s) after a | sign. The subtitle links after the | can be separated
+        // by | OR , (both work). The | part is cut off the video URL so the stream
+        // keeps working, and ONE <track> per subtitle is added (CC button cycles them).
+        //   https://site.com/movie/index.m3u8|https://subs/en.vtt,https://subs/bn.vtt
+        // (gcdn: and sub: links keep their own | handling below.)
+        if (u.indexOf("|") !== -1 && u.indexOf("gcdn:") !== 0 && u.indexOf("sub:") !== 0) {
+          var pipePos = u.indexOf("|");
+          var afterPipe = u.substring(pipePos + 1);
+          if (/\.vtt|\.srt/i.test(afterPipe)) {   // really subtitle link(s), not part of the video URL
+            var pipeResult = resolveSource(u.substring(0, pipePos));
+            var pipeSubs = splitSubs(afterPipe);
+            if (pipeResult && pipeSubs.length) pipeResult.subtitle = pipeSubs;
+            return pipeResult;
+          }
+        }
+
+        // short forms
+        m = u.match(/^yt:([A-Za-z0-9_-]{11})$/i);
+        if (m) return { type: "embed", src: ytEmbedUrl(m[1]) };
+        m = u.match(/^gd:([A-Za-z0-9_-]{10,})$/i);
+        if (m) return driveSource(m[1]);
+        m = u.match(/^embed:(.+)$/i);
+        if (m) return { type: "embed", src: m[1] };
+
+        // sub: prefix — plays a video file WITH a subtitle track.
+        // Format: sub:VIDEO_URL|SUBTITLE_URL
+        // The player adds a <track> element with the subtitle URL so captions show automatically.
+        m = u.match(/^sub:(.+?)\|(.+)$/i);
+        // NEW: more subtitle links can follow after more | signs (sub:VIDEO|English.vtt|Bangla.vtt)
+        // NEW: subtitle links after | can be separated by | OR , (both work)
+        if (m) return { type: "file", src: m[1], subtitle: splitSubs(m[2]) };
+
+        // gcdn: prefix — generates an HLS manifest on-the-fly for gcdn.jsdzf.ltd .ts segments.
+        // The .m3u8 manifest on gcdn.jsdzf.ltd is blocked (403), but individual .ts segments
+        // are accessible (HTTP 200 + CORS). This handler creates a Blob URL with a generated
+        // HLS playlist that lists all the .ts segment URLs, so hls.js can play them.
+        // Usage: gcdn:tv:39990:304    (TV show, CDN ID 39990, 304 segments)
+        //        gcdn:movie:43565:1850 (Movie,  CDN ID 43565, 1850 segments)
+        m = u.match(/^gcdn:(tv|movie):(\d+):(\d+)(?:\|(.+))?$/i);
+        if (m) {
+          var gType = m[1], gId = m[2], gCount = parseInt(m[3], 10);
+          var gLines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:11", "#EXT-X-PLAYLIST-TYPE:VOD"];
+          for (var gi = 0; gi < gCount; gi++) {
+            var gs = String(gi);
+            var gp = "";
+            for (var gj = gs.length; gj < 5; gj++) gp += "0";
+            gLines.push("#EXTINF:5.5,");
+            gLines.push("https://gcdn.jsdzf.ltd/" + gType + "/" + gId + "/" + gp + gs + ".ts");
+          }
+          gLines.push("#EXT-X-ENDLIST");
+          try {
+            var gBlob = new Blob([gLines.join("\n") + "\n"], { type: "application/vnd.apple.mpegurl" });
+            var gUrl = URL.createObjectURL(gBlob);
+            var gResult = { type: "hls", src: gUrl };
+            // NEW: optional subtitle URLs after | - ONE link (like before) or SEVERAL links
+            // (gcdn:movie:1:2|English.vtt|Bangla.vtt) - the CC button cycles through them.
+            // NEW: subtitle links after | can be separated by | OR , (both work)
+            if (m[4]) { var gSubs = splitSubs(m[4]); if (gSubs.length) gResult.subtitle = gSubs; }
+            return gResult;
+          } catch (e) {}
+        }
+
+        // YouTube
+        m = u.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+        if (m) return { type: "embed", src: ytEmbedUrl(m[1]) };
+
+        // Google Drive
+        m = u.match(/drive\.(?:google|usercontent\.google)\.com\/(?:file\/d\/|open\?(?:[^#]*&)?id=|uc\?(?:[^#]*&)?id=|download\?(?:[^#]*&)?id=)([A-Za-z0-9_-]{10,})/);
+        if (m) return driveSource(m[1]);
+
+        // Vimeo / Dailymotion
+        m = u.match(/vimeo\.com\/(?:video\/)?(\d{6,})/);
+        if (m) return { type: "embed", src: "https://player.vimeo.com/video/" + m[1] + "?autoplay=1" };
+        m = u.match(/dailymotion\.com\/(?:embed\/)?video\/([A-Za-z0-9]+)/);
+        if (m) return { type: "embed", src: "https://www.dailymotion.com/embed/video/" + m[1] + "?autoplay=1" };
+
+        // others
+        if (/\.mpd(\?|$)/i.test(u)) return { type: "unsupported" };
+        if (/m3u8/i.test(u)) return { type: "hls", src: u };
+        if (/\.(mp4|m4v|webm|mkv|mov|ogv)(\?|#|$)/i.test(u)) return { type: "file", src: u };
+        if (/\.(php|html?)(\?|#|$)/i.test(u)) return { type: "embed", src: u };
+
+        // Streaming website pages (single-page apps with hash routing, e.g.
+        // https://nflixtv.cc/#/watch/tv/47480/1/1 ). These pages play the video
+        // inside themselves - embed the whole page instead of treating it as HLS.
+        // Safe: no real stream URL (.m3u8 / .mp4 / etc.) ever contains "#/" .
+        if (u.indexOf("#/") !== -1 || u.indexOf("#!") !== -1) {
+          return { type: "embed", src: u };
+        }
+
+        return { type: "hls", src: u };   // normal live stream (as before)
+      }
+
+      // ---------- NEW: MULTI SUBTITLES (gcdn:...|English.vtt|Bangla.vtt) ----------
+      // subtitle URL -> readable label (".../English.vtt" -> "English", ".../Bangla.vtt" -> "Bangla")
+      function subLabelFromUrl(u) {
+        var p = String(u || "").split("?")[0].split("#")[0].split("/");
+        var name = p.length ? p[p.length - 1] : "";
+        name = name.replace(/\.(vtt|srt)$/i, "").replace(/[_-]+/g, " ").replace(/^\s+|\s+$/g, '');
+        if (!name) name = "Subtitle";
+        // NEW: common language codes at the END of the filename become real names
+        // ("..._en.vtt" -> "English", "..._bn.vtt" -> "Bangla")
+        var langMap = { en: "English", bn: "Bangla", hi: "Hindi", es: "Spanish", fr: "French", ar: "Arabic", de: "German", id: "Indonesian", pt: "Portuguese", ru: "Russian", tr: "Turkish" };
+        var nameWords = name.toLowerCase().split(" ");
+        var lastWord = nameWords.length ? nameWords[nameWords.length - 1] : "";
+        if (langMap[lastWord]) return langMap[lastWord];
+        return name.charAt(0).toUpperCase() + name.substring(1);
+      }
+
+      // Adds ONE <track> element per subtitle URL. The FIRST language is ON by default
+      // (exactly like before with a single subtitle). The CC / cycleSubtitle button
+      // then switches: 1st language -> 2nd -> ... -> OFF -> 1st again.
+      function addSubtitleTracks(sub) {
+        var list = Object.prototype.toString.call(sub) === "[object Array]" ? sub : [sub];
+        var first = true;
+        for (var i = 0; i < list.length; i++) {
+          var su = String(list[i] || "").replace(/^\s+|\s+$/g, '');
+          if (!su) continue;
+          try {
+            var trk = document.createElement("track");
+            trk.kind = "subtitles";
+            trk.label = subLabelFromUrl(su);
+            trk.srclang = /(bangla|bengali|[_\/.-]bn)([._\/-]|$)/i.test(su) ? "bn" : "en";
+            trk.src = su;
+            if (first) { trk.setAttribute("default", ""); first = false; }
+            corePlayer.appendChild(trk);
+          } catch (e) {}
+        }
+        // show the first language automatically (same as before)
+        nativeSubIndex = 0;   // NEW: the cycle continues from the first language
+        setTimeout(function() {
+          try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[0].mode = "showing"; } } catch (e) {}
+        }, 1000);
+      }
+
+      function removeEmbed() {
+        embedIsYt = false;
+        if (embedFrame) {
+          var old = embedFrame;
+          /* Vewd memory cleanup — THREE steps that must all happen:
+             1. Set src to about:blank  -> stops all network activity inside the iframe
+             2. Shrink to 0x0 + display:none -> forces the browser to STOP RENDERING the
+                iframe's content immediately (this is what the 350ms delay alone couldn't do).
+                Without this, the old iframe's video player keeps consuming GPU/CPU memory
+                even after src=about:blank, which eventually triggers "the application is large".
+             3. Remove allow/allowfullscreen attributes -> releases browser permissions.
+             4. Delay the actual DOM removal by 500ms -> gives Vewd's slow garbage collector
+                time to free the memory before a new iframe is created. */
+          try { old.src = "about:blank"; } catch (e) {}
+          try { old.style.width = "0px"; old.style.height = "0px"; old.style.display = "none"; } catch (e) {}
+          try { old.removeAttribute("allow"); old.removeAttribute("allowfullscreen"); } catch (e) {}
+          embedFrame = null;
+          setTimeout(function() {
+            try { if (old.parentNode) { old.parentNode.removeChild(old); } } catch (e) {}
+          }, 500);
+        }
+        corePlayer.style.display = "";
+      }
+
+      function showEmbed(url, item, token) {
+        if (token !== playToken) return;
+        clearPlaybackTimers();
+        try { corePlayer.pause(); } catch (e) {}
+        removeEmbed();
+        corePlayer.style.display = "none";
+        embedIsYt = /youtube(?:-nocookie)?\.com\/embed\//i.test(url);
+        ytTime = 0; ytDuration = 0; ytState = -1;
+        showStatus("Loading " + item.name + "...");   // stays visible until the embedded player has loaded
+        var f = document.createElement("iframe");
+        f.setAttribute("allow", "autoplay; fullscreen; encrypted-media");
+        f.setAttribute("allowfullscreen", "");
+        f.setAttribute("frameborder", "0");
+        f.setAttribute("scrolling", "no");
+        // absolute + 100% = always fills the whole player area (also on old TV browsers)
+        f.style.cssText = "position:absolute;top:0;left:0;width:100%;height:100%;border:0;background:#000;";
+        f.onload = function() {
+          if (token !== playToken) return;
+          hideStatus();
+          try { f.blur(); window.focus(); } catch (e) {}   // keep the remote keys on this page
+          if (embedIsYt) { ytListen(); setTimeout(ytListen, 1000); setTimeout(ytListen, 2500); setTimeout(ytListen, 5000); }
+        };
+        f.src = url;
+        embedFrame = f;
+        viewportSection.insertBefore(f, viewportSection.firstChild);
+        setTimeout(function() { if (token === playToken) hideStatus(); }, 20000);
+      }
+
+      // ---------- EMBED PLAYER CONTROL (YouTube pause / seek, and keeping the remote keys on this page) ----------
+      var embedIsYt = false, ytTime = 0, ytDuration = 0, ytState = -1;
+
+      function ytSend(func, args) {
+        try {
+          if (embedFrame && embedFrame.contentWindow) {
+            embedFrame.contentWindow.postMessage(JSON.stringify({ event: "command", func: func, args: args || [] }), "*");
+          }
+        } catch (e) {}
+      }
+
+      function ytListen() {
+        try {
+          if (embedFrame && embedFrame.contentWindow) {
+            embedFrame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*");
+          }
+        } catch (e) {}
+      }
+
+      // YouTube reports its time / state back through postMessage
+      window.addEventListener("message", function(ev) {
+        if (!embedIsYt || !ev.data || typeof ev.data !== "string") return;
+        if (!/(^|\.)youtube(-nocookie)?\.com$/.test(String(ev.origin).replace(/^https?:\/\//, ""))) return;
+        try {
+          var d = JSON.parse(ev.data);
+          var info = d && d.info;
+          if (!info) return;
+          if (typeof info.currentTime === "number") ytTime = info.currentTime;
+          if (typeof info.duration === "number" && info.duration > 0) ytDuration = info.duration;
+          if (typeof info.playerState === "number") ytState = info.playerState;
+        } catch (e) {}
+      });
+
+      // Pause button: pause <-> play.  force = "play" -> only plays
+      function togglePause(force) {
+        if (!activeChannel) return;
+        if (embedFrame) {
+          if (!embedIsYt) { showToast("Pause is not available for this player"); return; }
+          if (force === "play" || ytState === 2) { ytSend("playVideo"); ytState = 1; showToast("Play"); }
+          else { ytSend("pauseVideo"); ytState = 2; showToast("Paused"); }
+          return;
+        }
+        if (corePlayer.paused) { tryPlay(); showToast("Play"); }
+        else if (force !== "play") { try { corePlayer.pause(); } catch (e) {} showToast("Paused"); }
+      }
+
+      // |<< / >>| buttons: 10 seconds back / forward.
+      // Going back: when less than 3 seconds would be left before the start, it jumps to the very start (and stays there).
+      function seekBy(dir) {
+        if (!activeChannel) return;
+        var cur, dur, nt;
+        if (embedFrame) {
+          if (!embedIsYt) { showToast("Seeking is not available for this player"); return; }
+          cur = ytTime; dur = ytDuration;
+        } else {
+          cur = corePlayer.currentTime; dur = corePlayer.duration;
+          if (!dur || !isFinite(dur)) { showToast("Live channel - cannot skip"); return; }
+        }
+        if (dir < 0) {
+          if (cur <= 0.5) return;            // already at the start -> nothing happens
+          nt = cur - 10;
+          if (nt < 3) nt = 0;                // almost at the start -> go to the very beginning
+        } else {
+          nt = cur + 10;
+          if (dur > 0 && nt > dur) nt = dur;
+        }
+        if (embedFrame) { ytSend("seekTo", [nt, true]); ytTime = nt; }
+        else { try { corePlayer.currentTime = nt; } catch (e) {} }
+        showToast(dir < 0 ? "-10s" : "+10s");
+      }
+
+      // ---------- SUBTITLE CYCLE ----------
+      // Press the cycleSubtitle button: 1st language -> 2nd -> ... -> OFF -> 1st again.
+      // Works for HLS streams (hls.js subtitle tracks) AND for the playlist's own
+      // subtitle links (sub: prefix, gcdn:...|English.vtt|Bangla.vtt - one or several).
+      // For YouTube / Drive / embeds -> "No subtitles available".
+      function cycleSubtitles() {
+        if (!activeChannel) return;
+        if (embedFrame) { showToast("Subtitles not available for this player"); return; }
+
+        // Native <track> subtitles (sub: prefix, gcdn:...|sub, ANY |sub link) -
+        // NEW: ONE language or SEVERAL languages: 1st -> 2nd -> ... -> OFF -> 1st again.
+        // Vewd / old TV browsers often cannot switch between several <track> elements
+        // by changing .mode (the 2nd language never appears). So instead the player
+        // removes ALL track elements and creates ONE new track element for the chosen
+        // language - exactly the mechanism that shows the first language at startup,
+        // which works on every TV.
+        if (activeSource && activeSource.subtitle && activeSource.subtitle.length) {
+          var subs = activeSource.subtitle;
+          var nextSub = nativeSubIndex + 1;
+          // remove ALL current track elements (old language / OFF state)
+          var oldT = corePlayer.querySelectorAll("track");
+          for (var oi = 0; oi < oldT.length; oi++) { try { oldT[oi].parentNode.removeChild(oldT[oi]); } catch (e) {} }
+          if (nextSub >= subs.length) {
+            nativeSubIndex = -1;
+            showToast("Subtitles: OFF");
+          } else {
+            nativeSubIndex = nextSub;
+            var trk = document.createElement("track");
+            trk.kind = "subtitles";
+            trk.label = subLabelFromUrl(subs[nextSub]);
+            trk.srclang = /(bangla|bengali|[_\/.-]bn)([._\/-]|$)/i.test(subs[nextSub]) ? "bn" : "en";
+            trk.src = subs[nextSub];
+            trk.setAttribute("default", "");
+            corePlayer.appendChild(trk);
+            try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[corePlayer.textTracks.length - 1].mode = "showing"; } } catch (e) {}
+            setTimeout(function() {
+              try { if (corePlayer.textTracks.length > 0) { corePlayer.textTracks[corePlayer.textTracks.length - 1].mode = "showing"; } } catch (e) {}
+            }, 800);
+            showToast("Subtitles: " + trk.label);
+          }
+          return;
+        }
+
+        if (!hlsPlayer) { showToast("No subtitles available"); return; }
+
+        var tracks = hlsPlayer.subtitleTracks || [];
+        if (tracks.length === 0) { showToast("No subtitles available"); return; }
+
+        hlsSubIndex++;
+        if (hlsSubIndex >= tracks.length) {
+          // cycled through all languages -> turn OFF
+          hlsSubIndex = -1;
+          try { hlsPlayer.subtitleTrack = -1; } catch (e) {}
+          showToast("Subtitles: OFF");
+        } else {
+          try { hlsPlayer.subtitleTrack = hlsSubIndex; } catch (e) {}
+          var t = tracks[hlsSubIndex];
+          var label = "";
+          if (t) {
+            // try to find a readable name
+            label = t.name || t.lang || "";
+            if (!label && t.id !== undefined) label = "Track " + (Number(t.id) + 1);
+            if (!label) label = "Track " + (hlsSubIndex + 1);
+          } else {
+            label = "Track " + (hlsSubIndex + 1);
+          }
+          showToast("Subtitles: " + label);
+        }
+      }
+
+      // After a mouse click inside an embedded player the browser gives it the keyboard.
+      // Take it back, so channel / section / CC / Back buttons keep working.
+      function refocusPage() {
+        if (!embedFrame) return;
+        try {
+          if (document.activeElement === embedFrame) {
+            embedFrame.blur();
+            window.focus();
+            document.body.focus();
+          }
+        } catch (e) {}
+      }
+      document.body.setAttribute("tabindex", "-1");
+      document.body.style.outline = "none";
+      window.addEventListener("blur", function() {
+        if (embedFrame) { setTimeout(refocusPage, 60); setTimeout(refocusPage, 400); }
+      });
+      setInterval(refocusPage, 700);
+
+      // ---------- PLAYBACK ENGINE ----------
+      function tryPlay(isRetry) {
+        try {
+          var p = corePlayer.play();
+          if (p && p.catch) {
+            p.catch(function(err) {
+              if (err && err.name === "AbortError") return;   // channel was switched meanwhile, ignore
+              if (!isRetry && !corePlayer.muted) {
+                // Browser blocks autoplay WITH sound before the first click/key press.
+                // Muted autoplay is always allowed, so start muted and unmute on the first interaction.
+                corePlayer.muted = true;
+                autoMuted = true;
+                showStatus("Sound is muted by the browser - press any key or click to unmute", 5000);
+                tryPlay(true);
+              } else {
+                clearTimeout(loadTimer);
+                hideStatus();
+              }
+            });
+          }
+        } catch (e) {}
+      }
+
+      // First user interaction -> give the sound back
+      function unmuteAfterAutoplay() {
+        if (!autoMuted) return;
+        autoMuted = false;
+        corePlayer.muted = false;
+        hideStatus();
+      }
+      var gestureEvents = ["click", "keydown", "mousedown", "touchstart"];
+      for (var ge = 0; ge < gestureEvents.length; ge++) { document.addEventListener(gestureEvents[ge], unmuteAfterAutoplay); }
+
+      function clearPlaybackTimers() {
+        clearTimeout(loadTimer);
+        clearTimeout(stallTimer);
+        clearTimeout(reloadTimer);
+      }
+
+      // Fully releases the previous stream (decoder, buffers, network)
+      function stopCurrent() {
+        clearPlaybackTimers();
+        removeEmbed();
+        hlsSubIndex = -1;       // reset subtitle cycle state for the next channel
+        nativeSubIndex = -1;    // NEW: reset the playlist-subtitle cycle too
+        if (hlsPlayer) {
+          try { hlsPlayer.destroy(); } catch (e) {}
+          hlsPlayer = null;
+        }
+        corePlayer.onloadedmetadata = null;
+        // Remove old subtitle <track> elements (from sub: prefix videos)
+        try {
+          var oldTracks = corePlayer.querySelectorAll("track");
+          for (var oti = 0; oti < oldTracks.length; oti++) {
+            try { oldTracks[oti].parentNode.removeChild(oldTracks[oti]); } catch(e) {}
+          }
+        } catch(e) {}
+        try {
+          corePlayer.pause();
+          corePlayer.removeAttribute("src");
+          corePlayer.load();
+        } catch (e) {}
+      }
+
+      function onStreamOk() {
+        clearPlaybackTimers();
+        currentAttempt = 0;
+        hideStatus();
+      }
+
+      // Channel failed / timed out / froze -> retry automatically, then show a message
+      function failCurrent() {
+        var item = activeChannel;
+        if (!item) return;
+        var token = playToken;
+        stopCurrent();
+
+        // Drive file that does not play directly -> use the Drive preview player instead
+        if (activeSource && activeSource.fallback) {
+          var fb = activeSource.fallback;
+          activeSource = { type: "embed", src: fb };
+          showEmbed(fb, item, token);
+          return;
+        }
+
+        if (currentAttempt < MAX_RETRIES) {
+          currentAttempt++;
+          showStatus("Retrying " + item.name + "...");
+          clearTimeout(retryTimer);
+          retryTimer = setTimeout(function() {
+            if (token === playToken) startPlayback(item, token, currentAttempt);
+          }, 1500);
+        } else {
+          showStatus(item.name + " is not available right now", 6000);
+        }
+      }
+
+      function hlsConfig() {
+        return {
+          enableWorker: false,          // web workers crash on some TV browsers
+          lowLatencyMode: false,
+          maxBufferLength: 20,          // small buffers = low memory
+          maxMaxBufferLength: 30,
+          maxBufferSize: 20 * 1000 * 1000,
+          backBufferLength: 10,
+          capLevelToPlayerSize: true,   // do not decode more resolution than the player needs
+          manifestLoadingTimeOut: 10000,
+          manifestLoadingMaxRetry: 1,
+          levelLoadingTimeOut: 10000,
+          levelLoadingMaxRetry: 2,
+          fragLoadingTimeOut: 15000,
+          fragLoadingMaxRetry: 3
+        };
+      }
+
+      function startPlayback(item, token, attempt) {
+        if (token !== playToken) return;
+        currentAttempt = attempt;
+
+        // keep the fallback info when a Drive file is retried
+        var src = resolveSource(item.url);
+        activeSource = src;
+        currentIsVod = (src.type === "file");
+
+        // PERF: the list can now be on screen before hls.js finished downloading.
+        // If an HLS channel is opened in those first seconds, wait quietly for the
+        // library (up to ~12s) instead of failing with "cannot play".
+        if (src.type === "hls" && typeof Hls === 'undefined' &&
+            !(corePlayer.canPlayType && corePlayer.canPlayType("application/vnd.apple.mpegurl"))) {
+          if (token === playToken && hlsWaitTries < 24) {
+            hlsWaitTries++;
+            showStatus("Loading player...");
+            setTimeout(function() { startPlayback(item, token, attempt); }, 500);
+            return;
+          }
+        } else {
+          hlsWaitTries = 0;
+        }
+
+        if (src.type === "unsupported") {
+          showStatus(item.name + ": this link type is not supported", 4000);
+          return;
+        }
+
+        // YouTube / web pages / Vimeo ... -> shown inside the player area
+        if (src.type === "embed") {
+          showEmbed(src.src, item, token);
+          return;
+        }
+
+        var targetUrl = src.src;
+
+        showStatus((attempt ? "Retrying " : "Loading ") + item.name + "...");
+        clearTimeout(loadTimer);
+        loadTimer = setTimeout(function() { if (token === playToken) failCurrent(); }, currentIsVod ? LOAD_TIMEOUT_FILE : LOAD_TIMEOUT);
+
+        try {
+          if (src.type === "file") {
+            // normal video file (.mp4 etc.) -> the browser's own player
+            // If the source has subtitle URL(s) (sub: prefix), add ONE <track> per language
+            if (src.subtitle) {
+              try { addSubtitleTracks(src.subtitle); } catch(e) {}
+            }
+            corePlayer.src = targetUrl;
+            try { corePlayer.load(); } catch (e) {}
+            tryPlay();
+          } else if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+            var thisHls = new Hls(hlsConfig());
+            hlsPlayer = thisHls;
+            var mediaRecovered = false;
+
+            thisHls.on(Hls.Events.MANIFEST_PARSED, function() {
+              if (token !== playToken || thisHls !== hlsPlayer) return;
+              // Add subtitle track AFTER hls.js has set up the video element.
+              // Adding it before attachMedia doesn't work — hls.js clears the element.
+              // Adding it here (after manifest is parsed) + setting mode="showing"
+              // forces the browser to display the captions.
+              if (src.subtitle) {
+                try {
+                  // Remove old tracks first, then add ONE track per subtitle language
+                  // (gcdn:...|English.vtt|Bangla.vtt -> two CC languages, cycled with the CC button)
+                  var oldT = corePlayer.querySelectorAll("track");
+                  for (var oi = 0; oi < oldT.length; oi++) {
+                    try { oldT[oi].parentNode.removeChild(oldT[oi]); } catch(e2) {}
+                  }
+                  addSubtitleTracks(src.subtitle);
+                } catch(e) {}
+              }
+              tryPlay();
+            });
+            thisHls.on(Hls.Events.ERROR, function(event, data) {
+              if (token !== playToken || thisHls !== hlsPlayer) return;
+              if (!data || !data.fatal) return;
+              if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
+                mediaRecovered = true;
+                try { thisHls.recoverMediaError(); } catch (e) { failCurrent(); }
+              } else {
+                failCurrent();
+              }
+            });
+            thisHls.loadSource(targetUrl);
+            thisHls.attachMedia(corePlayer);
+          } else if (corePlayer.canPlayType && corePlayer.canPlayType("application/vnd.apple.mpegurl")) {
+            corePlayer.src = targetUrl;
+            try { corePlayer.load(); } catch (e) {}
+            tryPlay();
+          } else {
+            clearTimeout(loadTimer);
+            showStatus("This browser cannot play HLS streams", 5000);
+          }
+        } catch (err) {
+          failCurrent();
+        }
+      }
+
+      function updateActiveCard(item) {
+        var found = false;
+        for (var j = 0; j < cardEls.length; j++) {
+          var ci = cardEls[j]._item;   // NEW: series cards have no item and never highlight
+          var isActive = ci && ci.url === item.url;
+          if (isActive) found = true;
+          var has = cardEls[j].className.indexOf(" active-item") !== -1;
+          if (isActive && !has) { cardEls[j].className += " active-item"; ensureVisible(cardEls[j]); }
+          else if (!isActive && has) { cardEls[j].className = cardEls[j].className.replace(" active-item", ""); }
+        }
+        // NEW: lazy cards - the active card is NOT built yet (e.g. the - button
+        // wrapped from the 1st channel straight to the LAST one): quietly build
+        // the cards up to it, then highlight + auto scroll to it like before.
+        if (!found && item && item.url) {
+          for (var k = 0; k < gridItems.length; k++) {
+            var ge = gridItems[k];
+            if (ge && ge.kind === "item" && ge.item && ge.item.url === item.url && k >= cardEls.length) {
+              pendingActiveUrl = item.url;
+              ensureCardBuilt(k);
+              break;
+            }
+          }
+        }
+      }
+
+      function streamSource(item, immediate) {
+        if (!item) return;
+        activeChannel = item;
+        playToken++;
+        var myToken = playToken;
+        currentAttempt = 0;
+        durHold = Date.now() + 5000;   // NEW: duration requests wait 5s while the new stream starts
+
+        updateActiveCard(item);
+        showToast(item.name);          // channel name for a few seconds (normal + maximized)
+        showStatus("Loading " + item.name + "...");
+
+        clearTimeout(switchTimer);
+        clearTimeout(retryTimer);
+        stopCurrent();                  // free the old stream immediately
+
+        // Small delay so fast channel zapping only loads the LAST channel pressed
+        switchTimer = setTimeout(function() {
+          startPlayback(item, myToken, 0);
+        }, immediate ? 0 : SWITCH_DELAY);
+      }
+
+      function changeChannel(step, event) {
+        if (event) event.stopPropagation();
+        // NEW: inside a series, channel up/down moves only inside that series
+        var list = currentSeries ? episodesOf(currentSeries) : displayItems;
+        if (!activeChannel || list.length === 0) return;
+
+        var currentIdx = -1;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].url === activeChannel.url) { currentIdx = i; break; }
+        }
+        if (currentIdx !== -1) {
+          var targetIdx = (currentIdx + step + list.length) % list.length;
+          streamSource(list[targetIdx]);
+        }
+      }
+
+      // ---------- VIDEO EVENTS ----------
+      corePlayer.addEventListener("loadeddata", onStreamOk);
+      corePlayer.addEventListener("playing", onStreamOk);
+      corePlayer.addEventListener("waiting", function() {
+        if (!activeChannel) return;
+        clearTimeout(stallTimer);
+        clearTimeout(reloadTimer);
+        stallTimer = setTimeout(function() { showStatus("Buffering..."); }, 2500);
+        // live channels reload when frozen; video files just keep buffering (no restart from the beginning)
+        if (!currentIsVod) { reloadTimer = setTimeout(function() { failCurrent(); }, STALL_RELOAD); }
+      });
+      corePlayer.addEventListener("error", function() {
+        // only for native playback (hls.js reports its own errors)
+        if (!hlsPlayer && activeChannel && corePlayer.getAttribute("src")) { failCurrent(); }
+      });
+      // ---------- MAXIMIZE (real fullscreen when possible, CSS fallback otherwise) ----------
+      function getFsEl() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+
+      function enterMax(fromVideoFs) {
+        isMax = true;
+        nativeFs = false;
+        if (viewportSection.className.indexOf("maximized") === -1) { viewportSection.className += " maximized"; }
+        if (activeChannel) { showToast(activeChannel.name); }
+        // REAL fullscreen of the whole player area (so the channel name can show inside it).
+        // If the browser refuses, the CSS maximize above still fills the page.
+        requestViewportFs();
+        showControlsBar();       // bar is visible first, then hides by itself after CONTROLS_HIDE_MS
+        scheduleControlsHide();
+      }
+
+      function requestViewportFs() {
+        try {
+          var req = viewportSection.requestFullscreen || viewportSection.webkitRequestFullscreen;
+          if (req) {
+            var pr = req.call(viewportSection);
+            nativeFs = true;
+            if (pr && pr.catch) { pr.catch(function() {}); }
+          }
+        } catch (e) {}
+      }
+
+      function exitMax() {
+        isMax = false;
+        clearTimeout(controlsTimer);
+        showControlsBar();       // normal (minimized) mode always keeps the video bar
+        viewportSection.className = viewportSection.className.replace(" maximized", "");
+        channelToast.className = channelToast.className.replace(" show", "");
+        if (getFsEl()) {
+          try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+        }
+        nativeFs = false;
+      }
+
+      function toggleMaximizeMode() { if (isMax) { exitMax(); } else { enterMax(); } }
+
+      // The browser's own fullscreen button fullscreens only the <video>.
+      // Switch that to our maximize (real fullscreen of the player area, so the channel name works),
+      // and make the same button minimize again when we are already maximized.
+      function syncFullscreenState() {
+        var fs = getFsEl();
+        // Browser's own double-click fullscreen fired together with ours -> follow what OUR double click decided
+        if (fs === corePlayer && (new Date().getTime() - lastDblClick) < 1000) {
+          if (isMax) { requestViewportFs(); }                                    // we wanted maximize
+          else { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {} }  // we wanted minimize
+          return;
+        }
+        if (swapping) return;
+        if (fs === corePlayer) {
+          if (isMax) {
+            exitMax();                       // button pressed while maximized -> minimize
+          } else {
+            swapping = true;
+            enterMax(true);                  // button pressed -> maximize
+            setTimeout(function() { swapping = false; }, 600);
+          }
+          return;
+        }
+        if (!fs && isMax && nativeFs) { exitMax(); }   // left fullscreen with Esc / browser UI
+      }
+
+      document.addEventListener("fullscreenchange", syncFullscreenState);
+      document.addEventListener("webkitfullscreenchange", syncFullscreenState);
+      viewportSection.addEventListener("dblclick", function(e) { e.preventDefault(); e.stopPropagation(); lastDblClick = new Date().getTime(); toggleMaximizeMode(); }, true);
+
+      // ---------- MAXIMIZE MODE: video bar + cursor hide by themselves ----------
+      // After CONTROLS_HIDE_MS without any mouse move / remote key / touch, the bottom video bar and the
+      // mouse cursor disappear. Any movement or button press brings them back. Minimized mode is untouched.
+      function showControlsBar() {
+        if (!corePlayer.hasAttribute("controls")) { corePlayer.setAttribute("controls", ""); }
+        viewportSection.className = viewportSection.className.replace(" hide-cursor", "");
+      }
+
+      function hideControlsBar() {
+        if (!isMax) return;
+        if (corePlayer.paused && !embedFrame) { scheduleControlsHide(); return; }   // keep the bar while the video is paused
+        corePlayer.removeAttribute("controls");
+        if (viewportSection.className.indexOf("hide-cursor") === -1) { viewportSection.className += " hide-cursor"; }
+      }
+
+      function scheduleControlsHide() {
+        clearTimeout(controlsTimer);
+        if (!isMax) return;
+        controlsTimer = setTimeout(hideControlsBar, CONTROLS_HIDE_MS);
+      }
+
+      function wakeControls() {
+        if (!isMax) return;
+        var now = new Date().getTime();
+        var visible = corePlayer.hasAttribute("controls");
+        if (visible && now - lastWake < 200) return;   // mouse move fires very often, do not over-work
+        lastWake = now;
+        if (!visible) { showControlsBar(); }
+        scheduleControlsHide();
+      }
+
+      viewportSection.addEventListener("mousemove", function(e) {
+        if (!isMax) return;
+        var x = e.clientX, y = e.clientY;
+        // hiding the bar can make the browser fire a fake mousemove at the same spot - ignore that
+        if (Math.abs(x - lastMouseX) < 2 && Math.abs(y - lastMouseY) < 2) return;
+        lastMouseX = x;
+        lastMouseY = y;
+        wakeControls();
+      });
+      viewportSection.addEventListener("mousedown", wakeControls);
+      viewportSection.addEventListener("touchstart", wakeControls);
+
+      // ---------- REMOTE BUTTONS: CC, rewind / fast-forward, number keys ----------
+      function keyMatches(code, e, action) {
+        var codes = KEYS[action] || [], names = KEY_NAMES[action] || [], i;
+        for (i = 0; i < codes.length; i++) { if (code === codes[i]) return true; }
+        if (e.key) { for (i = 0; i < names.length; i++) { if (e.key === names[i]) return true; } }
+        return false;
+      }
+
+      // Rewind / Fast-forward: previous / next section (All, Bangla, Sports, ...), wraps around at the ends
+      function changeSection(dir) {
+        var buttons = document.querySelectorAll(".cat-btn");
+        if (!buttons.length) return;
+        clearDigits();
+        var idx = (currentCatIndex + dir + buttons.length) % buttons.length;
+        currentCatIndex = idx;
+        buttons[idx].click();
+        centerCategoryButton(buttons[idx]);
+        showToast("Section: " + buttons[idx].textContent);
+      }
+
+      // Number keys: type a channel number of the CURRENT section (3 -> 3rd channel, 33 -> 33rd channel)
+      function clearDigits() {
+        digitBuffer = "";
+        clearTimeout(digitTimer);
+      }
+
+      function commitDigits() {
+        var n = parseInt(digitBuffer, 10);
+        clearDigits();
+        if (!n || n < 1 || n > gridItems.length) return;
+        // NEW: in the SERIES LIST a number only SELECTS that series card (the white
+        // focus ring moves there, nothing opens). Press OK or the > button to enter.
+        if (catIsSeries && !currentSeries) {
+          currentNavState = 'grid';
+          currentGridIndex = n - 1;
+          updateFocusUI();
+          showToast("Selected: " + gridName(gridItems[n - 1]));
+          return;
+        }
+        // everywhere else (movies / inside a series) the number PLAYS like before
+        if (cardEls[n - 1]) { cardEls[n - 1].click(); return; }
+        var g = gridItems[n - 1];
+        if (g.kind === "series") { openSeries(g.name); } else { streamSource(g.item); }
+      }
+
+      function pressDigit(d) {
+        var total = gridItems.length;
+        if (!total) return;
+        if (digitBuffer === "" && d === 0) return;               // channel numbers start from 1
+        digitBuffer += String(d);
+        if (parseInt(digitBuffer, 10) > total) { digitBuffer = String(d); }   // too big -> start a new number with this digit
+        if (digitBuffer === "0") { clearDigits(); return; }
+        var n = parseInt(digitBuffer, 10);
+        showToast((catIsSeries && !currentSeries ? "Select " : "Channel ") + digitBuffer + "  -  " + gridName(gridItems[n - 1]));
+        clearTimeout(digitTimer);
+        if (n * 10 > total) { commitDigits(); }                  // no longer number can exist -> play right away
+        else { digitTimer = setTimeout(commitDigits, DIGIT_WAIT_MS); }   // otherwise wait for another digit
+      }
+
+      // NEW: row-aware up/down movement - always jumps ONE visual row down/up.
+      // Works with the 2-per-row movie cards AND the full-width series cards,
+      // whatever the layout is (no fixed +3 / -3 anymore).
+      function gridMoveDown() {
+        if (!cardEls.length) return;
+        if (currentGridIndex >= cardEls.length) currentGridIndex = 0;
+        var top = cardEls[currentGridIndex].offsetTop;
+        for (var i = currentGridIndex + 1; i < cardEls.length; i++) {
+          if (cardEls[i].offsetTop > top + 4) { currentGridIndex = i; updateFocusUI(); return; }
+        }
+        if (currentGridIndex < cardEls.length - 1) { currentGridIndex = cardEls.length - 1; updateFocusUI(); return; }
+        // NEW: more cards exist below but are not built yet -> build them and keep going
+        if (cardEls.length < gridItems.length) {
+          currentGridIndex = cardEls.length;
+          ensureCardBuilt(currentGridIndex);
+          updateFocusUI();
+        }
+      }
+
+      function gridMoveUp() {
+        if (!cardEls.length) return;
+        var idx = currentGridIndex < cardEls.length ? currentGridIndex : cardEls.length - 1;
+        var top = cardEls[idx].offsetTop;
+        for (var i = idx - 1; i >= 0; i--) {
+          if (cardEls[i].offsetTop < top - 4) { currentGridIndex = i; updateFocusUI(); return; }
+        }
+        currentNavState = 'category';   // no row above -> go up to the section buttons
+        updateFocusUI();
+      }
+
+      // ---------- D-PAD / TV REMOTE FOCUS MANAGER ----------
+      function updateFocusUI() {
+        var catBtns = document.querySelectorAll(".cat-btn");
+        for (var i = 0; i < catBtns.length; i++) { catBtns[i].classList.remove('focused-cat'); }
+        for (var j = 0; j < cardEls.length; j++) { cardEls[j].classList.remove('focused-item'); }
+
+        if (currentNavState === 'search') {
+          searchInput.focus();
+        } else {
+          searchInput.blur();
+          if (currentNavState === 'category') {
+            if (catBtns[currentCatIndex]) {
+              catBtns[currentCatIndex].classList.add('focused-cat');
+              centerCategoryButton(catBtns[currentCatIndex]);
+            }
+          } else if (currentNavState === 'grid') {
+            if (currentGridIndex >= cardEls.length && currentGridIndex < gridItems.length) { ensureCardBuilt(currentGridIndex); }
+            if (cardEls[currentGridIndex]) {
+              cardEls[currentGridIndex].classList.add('focused-item');
+              ensureVisible(cardEls[currentGridIndex]);
+              scheduleLogos();
+            }
+          }
+        }
+      }
+
+      /* Hardware Remote Key Control Interceptor */
+      document.addEventListener("keydown", function(e) {
+        var key = e.keyCode;
+
+        // ?keys=1 -> shows the code of every pressed button (to find the right numbers for KEYS above)
+        if (SHOW_KEYS) { showStatus("Key code: " + key + (e.key ? "    key: " + e.key : ""), 4000); }
+
+        // any button press brings the video bar back (maximize mode)
+        wakeControls();
+
+        // OK / ENTER while typing a channel number -> play it now
+        if (digitBuffer !== "" && key === 13) { e.preventDefault(); commitDigits(); return; }
+
+        // Channel Up/Down hardware keys (the + / - buttons)
+        // NEW: in the LIST of the series sections (SERIES / BANGLADESHI SERIES /
+        // INDIAN SERIES / KOREAN SERIES) the + / - buttons move the selection ring to
+        // the previous / next series card (wrapping around at the ends) - exactly like
+        // they change the channel everywhere else. Inside one series they keep
+        // changing the episode like before.
+        if (key === 427 || key === 33 || e.key === 'ChannelUp') {
+          e.preventDefault();
+          if (catIsSeries && !currentSeries) { seriesListStep(1); } else { changeChannel(1); }
+          return;
+        }
+        else if (key === 428 || key === 34 || e.key === 'ChannelDown') {
+          e.preventDefault();
+          if (catIsSeries && !currentSeries) { seriesListStep(-1); } else { changeChannel(-1); }
+          return;
+        }
+
+        // CC button: maximize / minimize from any state (no cursor needed)
+        if (keyMatches(key, e, "toggleMax")) { e.preventDefault(); if (!e.repeat) { toggleMaximizeMode(); } return; }
+
+        // NEW: SERIES navigation. The << (412) / >> (417) SECTION buttons are NOT in
+        // the seriesEnter / seriesBack lists, so sections (SERIES -> BANGLADESHI
+        // SERIES -> ...) switch exactly like before in EVERY state - also while a
+        // series section or one series is open. Only these buttons change inside the
+        // 4 series sections:
+        //   series list      ->  round > button (next track) opens the SELECTED series card
+        //                       (the OK button opens it too - that is the main way)
+        //   inside a series ->  round < button (prev track) / TV BACK goes back to the list,
+        //                       round > button keeps its 10-second-forward seek job
+        if (catIsSeries && !currentSeries && keyMatches(key, e, "seriesEnter")) {
+          e.preventDefault();
+          if (!e.repeat) { enterFocusedSeries(); }
+          return;
+        }
+        if (catIsSeries && currentSeries && keyMatches(key, e, "seriesBack")) {
+          e.preventDefault();
+          if (!e.repeat) { closeSeries(); }
+          return;
+        }
+        if (catIsSeries && currentSeries && keyMatches(key, e, "seriesEnter")) {
+          e.preventDefault();
+          seekBy(1);   // repeat allowed, so holding it skips 10s again and again
+          return;
+        }
+
+        // Rewind / Fast-forward buttons: previous / next section
+        if (keyMatches(key, e, "catPrev")) { e.preventDefault(); changeSection(-1); return; }
+        if (keyMatches(key, e, "catNext")) { e.preventDefault(); changeSection(1); return; }
+
+        // Pause button: pause / play.  |<< and >>| buttons: 5 seconds back / forward
+        if (keyMatches(key, e, "pause")) { e.preventDefault(); if (!e.repeat) { togglePause(); } return; }
+        if (keyMatches(key, e, "play")) { e.preventDefault(); togglePause("play"); return; }
+        if (keyMatches(key, e, "seekBack")) { e.preventDefault(); seekBy(-1); return; }
+        if (keyMatches(key, e, "seekFwd")) { e.preventDefault(); seekBy(1); return; }
+
+        // Subtitle cycle button: cycles through available subtitle languages on HLS streams
+        if (keyMatches(key, e, "cycleSubtitle")) { e.preventDefault(); if (!e.repeat) { cycleSubtitles(); } return; }
+
+        // Number keys: channel number of the current section (not while typing in the search box)
+        if (e.target !== searchInput && !e.ctrlKey && !e.altKey && !e.metaKey &&
+            ((key >= 48 && key <= 57) || (key >= 96 && key <= 105))) {
+          e.preventDefault();
+          pressDigit(key >= 96 ? key - 96 : key - 48);
+          return;
+        }
+
+        // BACK / ESC closes maximize mode
+        if (isMax && (key === 27 || key === 461 || key === 10009 || (key === 8 && currentNavState !== 'search'))) {
+          e.preventDefault();
+          exitMax();
+          return;
+        }
+
+        // LAPTOP / PC: Left & Right arrow change channel (TV D-pad navigation is unchanged)
+        if (isLaptop && (key === 37 || key === 39) && e.target !== searchInput) {
+          e.preventDefault();
+          changeChannel(key === 39 ? 1 : -1);
+          return;
+        }
+
+        // RIGHT ARROW
+        if (key === 39) {
+          e.preventDefault();
+          if (currentNavState === 'category') {
+            var catBtnsNow = document.querySelectorAll(".cat-btn");
+            if (currentCatIndex < catBtnsNow.length - 1) {
+              currentCatIndex++;
+              catBtnsNow[currentCatIndex].click();
+              currentNavState = 'category';
+            }
+          } else if (currentNavState === 'grid') {
+            if (currentGridIndex < cardEls.length - 1) {
+              currentGridIndex++;
+              updateFocusUI();
+            }
+          }
+        }
+        // LEFT ARROW
+        else if (key === 37) {
+          e.preventDefault();
+          if (currentNavState === 'category') {
+            var catBtnsLeft = document.querySelectorAll(".cat-btn");
+            if (currentCatIndex > 0) {
+              currentCatIndex--;
+              catBtnsLeft[currentCatIndex].click();
+              currentNavState = 'category';
+            }
+          } else if (currentNavState === 'grid') {
+            if (currentGridIndex > 0) {
+              currentGridIndex--;
+              updateFocusUI();
+            }
+          }
+        }
+        // DOWN ARROW
+        else if (key === 40) {
+          e.preventDefault();
+          if (currentNavState === 'search') {
+            currentNavState = 'category';
+            updateFocusUI();
+          } else if (currentNavState === 'category') {
+            if (cardEls.length > 0) {
+              currentNavState = 'grid';
+              currentGridIndex = 0;
+              updateFocusUI();
+            }
+          } else if (currentNavState === 'grid') {
+            gridMoveDown();   // NEW: one visual row down (2-per-row movies / full-width series cards)
+          }
+        }
+        // UP ARROW
+        else if (key === 38) {
+          e.preventDefault();
+          if (currentNavState === 'grid') {
+            gridMoveUp();   // NEW: one visual row up (goes to the section buttons from the first row)
+          } else if (currentNavState === 'category') {
+            currentNavState = 'search';
+            updateFocusUI();
+          }
+        }
+        // ENTER / OK / CENTER BUTTON
+        else if (key === 13) {
+          var catBtnsEnter = document.querySelectorAll(".cat-btn");
+          if (currentNavState === 'grid' && cardEls[currentGridIndex]) {
+            e.preventDefault();
+            cardEls[currentGridIndex].click();   // play on OK only, not on focus
+          } else if (currentNavState === 'category' && catBtnsEnter[currentCatIndex]) {
+            e.preventDefault();
+            catBtnsEnter[currentCatIndex].click();
+            currentNavState = 'category';
+          }
+        }
+      });
+    </script>
+  </body>
+</html>

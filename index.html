@@ -44,18 +44,18 @@
       /* maximize mode: mouse cursor disappears together with the video bar */
       .viewport-section.hide-cursor, .viewport-section.hide-cursor video { cursor: none; }
 
-      /* SUBTITLE SIZE: browsers draw captions HUGE by default (about 5% of the
-         screen height) - they cover too much of the movie. Compact captions:
-         ~3.4% of the viewport height in normal mode, ~3.4% in maximize mode
-         (measured from the reference screenshot: text height ~3.4% of a 16:9
-         frame; readable but far below the ~5% browser default), with a slim
-         outline so the text stays readable over bright scenes without a big
-         black box. */
-      video::-webkit-media-text-track-display { font-size: 3.4vh !important; }
-      video::cue { font-size: 3.4vh; line-height: 1.2; background: rgba(0, 0, 0, 0.35);
-                   text-shadow: 0 0 4px #000, 0 1px 2px #000; }
-      .viewport-section.maximized video::cue { font-size: 3.4vh; }
-      video::-webkit-media-text-track-container { line-height: 1.2; letter-spacing: normal; }
+      /* SUBTITLE STYLE: compact captions (~3.7% of the viewport height - slightly
+         bigger for easy reading), NO background box at all (no black / glass
+         rectangle behind the text), a strong text outline keeps the letters
+         readable over any scene, and the captions sit at the BOTTOM of the
+         video (cue settings stripped in JS) - above the control bar area. */
+      video::-webkit-media-text-track-display { font-size: 3.7vh !important;
+        background: transparent !important; }
+      video::cue { font-size: 3.7vh; line-height: 1.25; background: transparent;
+                   color: #ffffff;
+                   text-shadow: 0 0 6px rgba(0,0,0,0.9), 0 0 3px #000, 0 1px 2px #000, 0 -1px 2px #000; }
+      .viewport-section.maximized video::cue { font-size: 3.7vh; }
+      video::-webkit-media-text-track-container { line-height: 1.25; letter-spacing: normal; }
 
       .channel-toast { position: absolute; top: 30px; right: 30px; background: rgba(0, 0, 0, 0.9); border: 2px solid #333; color: #ffffff; padding: 15px 35px; border-radius: 6px; font-size: 22px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s ease; z-index: 10010; letter-spacing: 0.5px; max-width: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .channel-toast.show { opacity: 1; }
@@ -1633,9 +1633,20 @@ var HORIZONTAL_CATS = [
         try {
           fetch(subUrl).then(function(r) {
             if (!r.ok) throw 0;
-            return r.blob();
-          }).then(function(b) {
-            give(URL.createObjectURL(b));
+            return r.text();
+          }).then(function(t) {
+            // FIX "subtitle goes into the black control-bar area": gcdn VTT files
+            // carry cue settings like "line:0% position:50% align:middle" that
+            // pin captions to the TOP / middle of the video. Strip ALL cue
+            // settings from every cue timing line - the captions then sit at the
+            // browser default BOTTOM position, above the control bar, so video
+            // and subtitles are both visible at the same time.
+            var cleaned = String(t).split("\n").map(function(line) {
+              if (line.indexOf(" --> ") === -1) return line;      // not a cue timing line
+              var m = line.match(/^([^\n]*?\s-->\s[\d:.]+?)([\s].*)?$/);
+              return m ? m[1] : line;                            // keep only "start --> end"
+            }).join("\n");
+            give(URL.createObjectURL(new Blob([cleaned], { type: "text/vtt" })));
           }).catch(function() {
             // fetch blocked (CORS / mixed content) -> old direct way as a fallback
             give(subUrl);
@@ -1794,17 +1805,18 @@ var HORIZONTAL_CATS = [
             else { showToast("Live channel - cannot skip"); return; }                // real live stream
           }
         }
+        var SKIP = 10;   // 10s forward when pulled forward, 10s back when pulled back
         if (dir < 0) {
           if (cur <= 0.5) return;            // already at the start -> nothing happens
-          nt = cur - 10;
-          if (nt < 3) nt = 0;                // almost at the start -> go to the very beginning
+          nt = cur - SKIP;
+          if (nt < 3) nt = 0;                 // almost at the start -> go to the very beginning
         } else {
-          nt = cur + 10;
-          if (dur > 0 && nt > dur) nt = dur;
+          nt = cur + SKIP;
+          if (dur > 0 && nt > dur) nt = dur;  // end of the movie -> stay at the end
         }
         if (embedFrame) { ytSend("seekTo", [nt, true]); ytTime = nt; }
         else { try { corePlayer.currentTime = nt; } catch (e) {} }
-        showToast(dir < 0 ? "-10s" : "+10s");
+        showToast(dir < 0 ? "-" + SKIP + "s" : "+" + SKIP + "s");
       }
 
       // ---------- SUBTITLE CYCLE ----------

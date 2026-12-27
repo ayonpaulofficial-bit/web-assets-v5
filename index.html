@@ -63,6 +63,10 @@
                    text-shadow: 0 0 6px rgba(0,0,0,0.9), 0 0 3px #000, 0 1px 2px #000, 0 -1px 2px #000; }
       .viewport-section.maximized video::cue { font-size: 3.7vh; }
       video::-webkit-media-text-track-container { line-height: 1.25; letter-spacing: normal; }
+      /* subtitle position: same height as the first code, and it stays there when the control bar shows.
+         (flip + flip back = lines stack upward from the bottom; static = the browser cannot push them up) */
+      video::-webkit-media-text-track-container { transform: translateY(-9%) scaleY(-1); transform: translateY(min(-56px, -9%)) scaleY(-1); }
+      video::-webkit-media-text-track-display { position: static !important; transform: scaleY(-1); }
 
       /* --- CONTROLS --- */
 

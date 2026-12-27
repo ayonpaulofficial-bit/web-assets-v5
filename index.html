@@ -2077,6 +2077,10 @@ var HORIZONTAL_CATS = [
         if (!fs && isMax && nativeFs) { exitMax(); }   // left fullscreen with Esc / browser UI
       }
 
+      // maximize mode: a clicked video bar must not keep the keyboard, or its arrows jump 1% of the movie
+      function releaseVideoFocus() { setTimeout(function() { if (isMax && document.activeElement === corePlayer) { corePlayer.blur(); } }, 0); }
+      corePlayer.addEventListener("seeked", releaseVideoFocus);   // seeked = the progress bar was used (the 3-dot menu stays open)
+      document.addEventListener("fullscreenchange", releaseVideoFocus);
       document.addEventListener("fullscreenchange", syncFullscreenState);
       document.addEventListener("webkitfullscreenchange", syncFullscreenState);
       viewportSection.addEventListener("dblclick", function(e) { e.preventDefault(); e.stopPropagation(); lastDblClick = new Date().getTime(); toggleMaximizeMode(); }, true);
@@ -2367,6 +2371,7 @@ var HORIZONTAL_CATS = [
         // in the minimized player they change the channel (TV D-pad is unchanged).
         if (isLaptop && (key === 37 || key === 39) && e.target !== searchInput) {
           e.preventDefault();
+          if (isMax) { e.stopPropagation(); }   // the video bar must not add its own jump
           if (isMax && !embedFrame) { seekBy(key === 39 ? 1 : -1); return; }
           if (isMax && embedFrame) { seekBy(key === 39 ? 1 : -1); return; }
           changeChannel(key === 39 ? 1 : -1);
@@ -2376,6 +2381,7 @@ var HORIZONTAL_CATS = [
         // (all browsers / TV): in maximize mode the arrows seek the movie too
         if (isMax && (key === 37 || key === 39) && e.target !== searchInput) {
           e.preventDefault();
+          e.stopPropagation();
           seekBy(key === 39 ? 1 : -1);
           return;
         }
@@ -2452,7 +2458,7 @@ var HORIZONTAL_CATS = [
             currentNavState = 'category';
           }
         }
-      });
+      }, true);   // true = keys are handled here before the video bar gets them
     </script>
   </body>
 </html>

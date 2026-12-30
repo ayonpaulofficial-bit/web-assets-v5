@@ -385,6 +385,7 @@
       // FIX (Live Server / no channels): some networks (Bangladesh ISPs) block gist.githubusercontent.com,
       // so the channel list never arrives on a local server. These CDN mirrors of the SAME two Gists
       // (same content, access-control-allow-origin: *) are tried ONLY when the direct Gist download fails.
+      var dataSourceMirrors = [];
       var CACHE_KEY = "amsprm_playlist_v1";
       var LOAD_TIMEOUT = 20000;   // live channel must start within 20s, otherwise retry
       var LOAD_TIMEOUT_FILE = 35000; // video files / Drive may need longer to start
